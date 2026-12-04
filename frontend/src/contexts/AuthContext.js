@@ -1,262 +1,240 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { supabase } from '../lib/supabase';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import axios from "axios";
+import { supabase } from "../lib/supabase";
+import { API_ROOT, api, setTokenProvider, setUnauthorizedHandler } from "../lib/api";
+import {
+  IS_CRAZYGAMES,
+  getCrazyGamesUserToken,
+  getGuestToken,
+  onCrazyGamesAuthChange,
+  setGuestToken,
+} from "../platform/platform";
 
 const formatApiErrorDetail = (detail) => {
-    if (detail == null) return "Something went wrong. Please try again.";
-    if (typeof detail === "string") return detail;
-    if (Array.isArray(detail)) {
-        return detail
-            .map((e) => {
-                if (e && typeof e.msg === "string") {
-                    let msg = e.msg;
-                    if (msg.startsWith("Value error, ")) {
-                        msg = msg.replace("Value error, ", "");
-                    }
-                    return msg;
-                }
-                return JSON.stringify(e);
-            })
-            .filter(Boolean)
-            .join(". ");
-    }
-    if (detail && typeof detail.msg === "string") return detail.msg;
-    return String(detail);
+  if (detail == null) return "Something went wrong. Please try again.";
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((e) => (e && typeof e.msg === "string" ? e.msg.replace(/^Value error, /, "") : JSON.stringify(e)))
+      .filter(Boolean)
+      .join(". ");
+  }
+  if (detail && typeof detail.msg === "string") return detail.msg;
+  return String(detail);
 };
 
 const AuthContext = createContext(null);
 
+/**
+ * Two kinds of sessions:
+ *  - "supabase": email account on playryvenox.com (token = Supabase access token)
+ *  - "session":  CrazyGames account or guest (token = our API's own JWT)
+ */
 export function AuthProvider({ children }) {
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(null); // null = loading, false = signed out
+  const [loading, setLoading] = useState(true);
+  const session = useRef({ kind: null, token: null, expiresAt: 0 });
+  const refreshing = useRef(null);
 
-    const getProfile = useCallback(async (authUser) => {
-        if (!authUser) return null;
+  // ------------------------------------------------------- platform sessions
+  const startPlatformSession = useCallback(async () => {
+    const guestToken = await getGuestToken();
+    const cgToken = IS_CRAZYGAMES ? await getCrazyGamesUserToken() : null;
+    const { data } = cgToken
+      ? await axios.post(`${API_ROOT}/platform/crazygames`, { cg_token: cgToken, guest_token: guestToken || null })
+      : await axios.post(`${API_ROOT}/platform/guest`, { guest_token: guestToken || null });
+    if (data.guest_token) await setGuestToken(data.guest_token);
+    if (!data.user.is_guest && guestToken) await setGuestToken(null); // guest was linked
+    session.current = { kind: "session", token: data.token, expiresAt: Date.now() + (data.expires_in - 60) * 1000 };
+    setUser(data.user);
+    return data.user;
+  }, []);
 
-        const { data, error } = await supabase
-            .from('users')
-            .select('id, email, username, role, created_at')
-            .eq('id', authUser.id)
-            .maybeSingle();
+  const refreshPlatformSession = useCallback(() => {
+    if (!refreshing.current) {
+      refreshing.current = startPlatformSession().finally(() => {
+        refreshing.current = null;
+      });
+    }
+    return refreshing.current;
+  }, [startPlatformSession]);
 
-        if (error) throw error;
-        return data;
-    }, []);
+  // ------------------------------------------------------- token provider
+  useEffect(() => {
+    setTokenProvider(async () => {
+      const s = session.current;
+      if (s.kind === "session") {
+        if (Date.now() > s.expiresAt) await refreshPlatformSession().catch(() => null);
+        return session.current.token;
+      }
+      if (s.kind === "supabase") {
+        const { data } = await supabase.auth.getSession(); // auto-refreshed by supabase-js
+        return data.session?.access_token || null;
+      }
+      return null;
+    });
+    setUnauthorizedHandler(async () => {
+      if (session.current.kind !== "session") return false;
+      try {
+        await refreshPlatformSession();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    });
+  }, [refreshPlatformSession]);
 
-    const buildFallbackUser = (authUser) => ({
+  // ------------------------------------------------------- web accounts
+  const loadSupabaseUser = useCallback(async (authUser) => {
+    session.current = { kind: "supabase", token: null, expiresAt: 0 };
+    try {
+      const { data } = await api.get("/auth/me");
+      setUser(data);
+      return data;
+    } catch (_) {
+      const fallback = {
         id: authUser.id,
         email: authUser.email,
         username: authUser.user_metadata?.username ?? null,
-        role: 'player'
-    });
+        platform: "web",
+        is_guest: false,
+      };
+      setUser(fallback);
+      return fallback;
+    }
+  }, []);
 
-    const loadCurrentUser = useCallback(async () => {
-        try {
-            const {
-                data: { session },
-                error: sessionError
-            } = await supabase.auth.getSession();
+  // ------------------------------------------------------- boot
+  useEffect(() => {
+    let unsubscribe = () => {};
+    let cancelled = false;
 
-            if (sessionError) throw sessionError;
-
-            if (!session?.user) {
-                setUser(false);
-                return false;
-            }
-
-            try {
-                const profile = await getProfile(session.user);
-                setUser(profile ?? {
-                    id: session.user.id,
-                    email: session.user.email,
-                    username: session.user.user_metadata?.username ?? null,
-                    role: 'player'
-                });
-            } catch (profileError) {
-                console.error('getProfile failed:', profileError);
-                setUser({
-                    id: session.user.id,
-                    email: session.user.email,
-                    username: session.user.user_metadata?.username ?? null,
-                    role: 'player'
-                });
-            }
-
-            return true;
-        } catch (error) {
-            console.error('loadCurrentUser error:', error);
-            setUser(false);
-            return false;
-        } finally {
-            setLoading(false);
+    (async () => {
+      try {
+        if (IS_CRAZYGAMES) {
+          // CrazyGames: automatic login (account or guest), never an email form.
+          await startPlatformSession();
+          unsubscribe = await onCrazyGamesAuthChange(() => {
+            // Player logged in on CrazyGames mid-game: link the guest progress.
+            refreshPlatformSession().catch(console.error);
+          });
+          return;
         }
-    }, [getProfile]);
+        const { data } = await supabase.auth.getSession();
+        if (data.session?.user) {
+          await loadSupabaseUser(data.session.user);
+        } else if (await getGuestToken()) {
+          await startPlatformSession(); // resume the guest who played before
+        } else if (!cancelled) {
+          setUser(false);
+        }
+      } catch (e) {
+        console.error("Auth boot failed:", e);
+        if (!cancelled) setUser(false);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
 
-    useEffect(() => {
-        loadCurrentUser();
+    let sub = null;
+    if (!IS_CRAZYGAMES) {
+      const { data } = supabase.auth.onAuthStateChange((event, s) => {
+        setTimeout(async () => {
+          if (s?.user) await loadSupabaseUser(s.user);
+          else if (event === "SIGNED_OUT" && session.current.kind === "supabase") {
+            session.current = { kind: null, token: null, expiresAt: 0 };
+            setUser(false);
+          }
+        }, 0);
+      });
+      sub = data.subscription;
+    }
 
-        const {
-            data: { subscription }
-        } = supabase.auth.onAuthStateChange((event, session) => {
-            setTimeout(async () => {
-                try {
-                    if (!session?.user) {
-                        setUser(false);
-                        setLoading(false);
-                        return;
-                    }
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      sub?.unsubscribe();
+    };
+  }, [startPlatformSession, refreshPlatformSession, loadSupabaseUser]);
 
-                    try {
-                        const profile = await getProfile(session.user);
-                        setUser(profile ?? {
-                            id: session.user.id,
-                            email: session.user.email,
-                            username: session.user.user_metadata?.username ?? null,
-                            role: 'player'
-                        });
-                    } catch (profileError) {
-                        console.error('onAuthStateChange getProfile error:', profileError);
-                        setUser({
-                            id: session.user.id,
-                            email: session.user.email,
-                            username: session.user.user_metadata?.username ?? null,
-                            role: 'player'
-                        });
-                    }
-                } catch (error) {
-                    console.error('onAuthStateChange error:', error);
-                    setUser(false);
-                } finally {
-                    setLoading(false);
-                }
-            }, 0);
-        });
+  // ------------------------------------------------------- actions (web only)
+  const playAsGuest = async () => {
+    try {
+      const u = await startPlatformSession();
+      return { success: true, user: u };
+    } catch (e) {
+      return { success: false, error: formatApiErrorDetail(e.response?.data?.detail || e.message) };
+    }
+  };
 
-        return () => {
-            subscription?.unsubscribe();
+  const login = async (email, password) => {
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      if (!data?.user) return { success: false, error: "Unable to retrieve user after login." };
+      const resolved = await loadSupabaseUser(data.user);
+      return { success: true, user: resolved };
+    } catch (error) {
+      let message = formatApiErrorDetail(error.message || error);
+      const m = (error.message || "").toLowerCase();
+      if (m.includes("invalid login credentials")) message = "Invalid email or password. Please try again.";
+      else if (m.includes("email not confirmed")) message = "Please confirm your email address before logging in.";
+      return { success: false, error: message };
+    }
+  };
+
+  const register = async (email, password, username) => {
+    try {
+      const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { username } } });
+      if (error) throw error;
+      if (!data?.session) {
+        return {
+          success: true,
+          user: null,
+          message: "Account created successfully. Please check your email to confirm your account.",
         };
-    }, [loadCurrentUser, getProfile]);
+      }
+      const resolved = await loadSupabaseUser(data.user);
+      return { success: true, user: resolved };
+    } catch (error) {
+      let message = formatApiErrorDetail(error.message || error);
+      if (message.toLowerCase().includes("already registered")) message = "An account with this email already exists.";
+      return { success: false, error: message };
+    }
+  };
 
-    const login = async (email, password) => {
-        try {
-            const { data, error } = await supabase.auth.signInWithPassword({
-                email,
-                password
-            });
+  const logout = async () => {
+    if (IS_CRAZYGAMES) return; // logging out in-game is not allowed on CrazyGames
+    try {
+      if (session.current.kind === "supabase") await supabase.auth.signOut();
+    } catch (error) {
+      console.error("Logout error:", error);
+    } finally {
+      session.current = { kind: null, token: null, expiresAt: 0 };
+      setUser(false);
+    }
+  };
 
-            if (error) throw error;
+  const value = {
+    user,
+    loading,
+    login,
+    register,
+    logout,
+    playAsGuest,
+    checkAuth: async () => user,
+    isAuthenticated: !!user,
+    isGuest: !!user && !!user.is_guest,
+    canLogout: !IS_CRAZYGAMES && !!user && !user.is_guest,
+  };
 
-            if (!data?.user) {
-                return {
-                    success: false,
-                    error: "Unable to retrieve user after login."
-                };
-            }
-
-            const profile = await getProfile(data.user);
-            const resolvedUser = profile ?? buildFallbackUser(data.user);
-            setUser(resolvedUser);
-            return { success: true, user: resolvedUser };
-        } catch (error) {
-            let message = formatApiErrorDetail(error.message || error);
-
-            if (error.message?.toLowerCase().includes('invalid login credentials')) {
-                message = "Invalid email or password. Please try again.";
-            } else if (error.message?.toLowerCase().includes('email not confirmed')) {
-                message = "Please confirm your email address before logging in.";
-            }
-
-            return { success: false, error: message };
-        }
-    };
-
-    const register = async (email, password, username) => {
-        try {
-            const { data, error } = await supabase.auth.signUp({
-                email,
-                password,
-                options: {
-                    data: {
-                        username
-                    }
-                    // optionnel :
-                    // emailRedirectTo: `${window.location.origin}/login`
-                }
-            });
-
-            if (error) throw error;
-
-            // Avec confirmation email activée, on privilégie ce scénario
-            if (!data?.session) {
-                return {
-                    success: true,
-                    user: null,
-                    message: "Account created successfully. Please check your email to confirm your account."
-                };
-            }
-
-            // Si session immédiate disponible
-            try {
-                const profile = await getProfile(data.user);
-                const resolvedUser = profile ?? buildFallbackUser(data.user);
-                setUser(resolvedUser);
-
-                return { success: true, user: resolvedUser };
-            } catch (profileError) {
-                console.error('register getProfile error:', profileError);
-
-                const fallbackUser = buildFallbackUser(data.user);
-                setUser(fallbackUser);
-
-                return {
-                    success: true,
-                    user: fallbackUser,
-                    message: "Account created successfully."
-                };
-            }
-        } catch (error) {
-            let message = formatApiErrorDetail(error.message || error);
-
-            if (message.toLowerCase().includes("already registered")) {
-                message = "An account with this email already exists.";
-            }
-
-            return { success: false, error: message };
-        }
-    };
-
-    const logout = async () => {
-        try {
-            await supabase.auth.signOut();
-        } catch (error) {
-            console.error('Logout error:', error);
-        } finally {
-            setUser(false);
-        }
-    };
-
-    const value = {
-        user,
-        loading,
-        login,
-        register,
-        logout,
-        checkAuth: loadCurrentUser,
-        isAuthenticated: !!user && user !== false
-    };
-
-    return (
-        <AuthContext.Provider value={value}>
-            {children}
-        </AuthContext.Provider>
-    );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
-    const context = useContext(AuthContext);
-    if (!context) {
-        throw new Error('useAuth must be used within an AuthProvider');
-    }
-    return context;
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth must be used within an AuthProvider");
+  return context;
 }
 
 export { formatApiErrorDetail };

@@ -6,8 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database import get_db
 from dependencies import get_current_user
 
-from models import BaseBuilding, BaseStats, PlayerStats, Upgrade, PlayerUpgrade, User
-from game_logic import recalculate_passive_income
+from models import BaseBuilding, BaseStats, User
+from fastapi import Request
+
+from game_logic import check_achievements, lock_stats
+from rate_limits import limiter
 
 base_router = APIRouter(prefix="/base", tags=["base"])
 
@@ -60,30 +63,6 @@ class BuildRequest(BaseModel):
         return v
 
 
-async def get_or_create_player_stats(db: AsyncSession, user_id) -> PlayerStats:
-    result = await db.execute(select(PlayerStats).where(PlayerStats.user_id == user_id))
-    stats = result.scalar_one_or_none()
-
-    if not stats:
-        stats = PlayerStats(user_id=user_id)
-        db.add(stats)
-        await db.commit()
-        await db.refresh(stats)
-
-        result = await db.execute(select(Upgrade))
-        upgrades = result.scalars().all()
-
-        for upgrade in upgrades:
-            player_upgrade = PlayerUpgrade(
-                user_id=user_id, upgrade_id=upgrade.id, level=0
-            )
-            db.add(player_upgrade)
-
-        await db.commit()
-
-    return stats
-
-
 async def get_or_create_base_stats(db: AsyncSession, user_id) -> BaseStats:
     result = await db.execute(select(BaseStats).where(BaseStats.user_id == user_id))
     stats = result.scalar_one_or_none()
@@ -128,10 +107,9 @@ async def get_base_state(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     base_stats = await get_or_create_base_stats(db, user.id)
-    player_stats = await get_or_create_player_stats(db, user.id)
-
     # Synchronise les gains passifs comme sur /game/state
-    player_stats, _ = await recalculate_passive_income(db, player_stats)
+    player_stats, _ = await lock_stats(db, user.id)
+    await db.commit()
 
     result = await db.execute(
         select(BaseBuilding).where(BaseBuilding.user_id == user.id)
@@ -156,20 +134,25 @@ async def get_base_state(
 
 
 @base_router.post("/build")
+@limiter.limit("60/minute")
 async def build_structure(
+    request: Request,
     data: BuildRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     await get_or_create_base_stats(db, user.id)
-    player_stats = await get_or_create_player_stats(db, user.id)
+    # Verrou + revenus passifs d'abord : pas de double dépense, pas de faux "pas assez".
+    player_stats, _ = await lock_stats(db, user.id)
 
     if await is_cell_occupied(db, user.id, data.x, data.y):
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Cell already occupied"
         )
 
     if data.building_type == "core":
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Core already exists"
         )
@@ -177,6 +160,7 @@ async def build_structure(
     cost = BUILDING_COSTS[data.building_type]
 
     if player_stats.current_users < cost:
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Not enough users. Need {cost}, have {round(player_stats.current_users, 2)}",
@@ -193,9 +177,9 @@ async def build_structure(
         rotation=data.rotation,
     )
     db.add(building)
-
+    await db.flush()
+    unlocked = await check_achievements(db, player_stats)
     await db.commit()
-    await db.refresh(player_stats)
 
     return {
         "success": True,
@@ -208,6 +192,7 @@ async def build_structure(
         },
         "cost": cost,
         "remaining_users": round(player_stats.current_users, 2),
+        "achievements_unlocked": unlocked,
     }
 
 
