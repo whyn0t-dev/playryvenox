@@ -97,9 +97,21 @@ async def verify_crazygames_token(token: str) -> dict:
         except (jwt.PyJWTError, httpx.HTTPError, KeyError, ValueError) as e:
             if attempt:
                 raise CrazyGamesTokenError(str(e)) from e
-    if CRAZYGAMES_GAME_ID and str(payload.get("gameId")) != CRAZYGAMES_GAME_ID:
-        raise CrazyGamesTokenError("token issued for another game")
+    game_id = str(payload.get("gameId"))
+    if CRAZYGAMES_GAME_ID and game_id != CRAZYGAMES_GAME_ID:
+        # the signature is already verified: the gameId shown here is genuine
+        raise CrazyGamesTokenError(
+            f"token issued for another game (token gameId={game_id!r}, CRAZYGAMES_GAME_ID={CRAZYGAMES_GAME_ID!r})"
+        )
+    if not CRAZYGAMES_GAME_ID and not _game_id_hint_logged:
+        _game_id_hint_logged.append(game_id)
+        logging.getLogger(__name__).info(
+            "CrazyGames login for gameId=%r: set CRAZYGAMES_GAME_ID to this value to accept only this game", game_id
+        )
     return payload
+
+
+_game_id_hint_logged: list = []  # log the hint once per process
 
 
 # ------------------------------------------------------------ rate limiting
