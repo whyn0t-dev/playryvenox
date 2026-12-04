@@ -113,6 +113,26 @@ STATEMENTS = [
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS regions_open INTEGER NOT NULL DEFAULT 0",
     # --- 006: funding rounds ------------------------------------------------
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS funding_round INTEGER NOT NULL DEFAULT 0",
+    # --- 007: CrazyGames and guest players have no Supabase auth account.
+    # A users.id -> auth.users(id) foreign key (added by hand in some Supabase
+    # projects) would refuse them: drop any such key. Account deletion is
+    # handled by the API, which removes the rows itself.
+    """DO $$
+    DECLARE c RECORD;
+    BEGIN
+      FOR c IN
+        SELECT con.conname
+        FROM pg_constraint con
+        JOIN pg_class rel ON rel.oid = con.conrelid
+        JOIN pg_namespace rn ON rn.oid = rel.relnamespace
+        JOIN pg_class ref ON ref.oid = con.confrelid
+        JOIN pg_namespace fn ON fn.oid = ref.relnamespace
+        WHERE con.contype = 'f' AND rn.nspname = 'public' AND rel.relname = 'users'
+          AND fn.nspname = 'auth' AND ref.relname = 'users'
+      LOOP
+        EXECUTE format('ALTER TABLE public.users DROP CONSTRAINT %I', c.conname);
+      END LOOP;
+    END $$""",
 ]
 # Existing players are moved to the new economy lazily: their cached
 # multipliers are NULL after this migration, which makes the next request
