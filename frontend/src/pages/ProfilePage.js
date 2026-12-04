@@ -19,12 +19,12 @@ import {
     Sparkles,
     BarChart3,
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../components/ui/button';
 import DailyBonus from '../components/DailyBonus';
+import { authHeaders, API_ROOT } from '../lib/api';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = API_ROOT;
 
 export default function ProfilePage() {
     const { user, logout } = useAuth();
@@ -36,17 +36,11 @@ export default function ProfilePage() {
     const [deleting, setDeleting] = useState(false);
 
     const getAuthHeaders = useCallback(async () => {
-        const {
-            data: { session },
-        } = await supabase.auth.getSession();
-
-        if (!session?.access_token) {
+        const headers = await authHeaders();
+        if (!headers.Authorization) {
             throw new Error(t('profile.session.noActive'));
         }
-
-        return {
-            Authorization: `Bearer ${session.access_token}`,
-        };
+        return headers;
     }, [t]);
 
     const fetchProfile = useCallback(async () => {
@@ -129,7 +123,7 @@ export default function ProfilePage() {
     }
 
     const username = profile?.username || user?.username;
-    const email = profile?.email || user?.email;
+    const email = profile?.email || user?.email || (user?.platform === 'crazygames' ? 'CrazyGames' : t('tabs.profile'));
     const level = profile?.level || 1;
     const currentUsers = profile?.current_users || 0;
     const totalGenerated = profile?.total_users_generated || 0;

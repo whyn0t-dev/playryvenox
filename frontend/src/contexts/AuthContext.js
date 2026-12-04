@@ -87,6 +87,17 @@ export function AuthProvider({ children }) {
   // ------------------------------------------------------- web accounts
   const loadSupabaseUser = useCallback(async (authUser) => {
     session.current = { kind: "supabase", token: null, expiresAt: 0 };
+    // A guest who just created an account keeps their progress.
+    const guestToken = await getGuestToken();
+    if (guestToken) {
+      try {
+        await api.post("/platform/link-guest", { guest_token: guestToken });
+        await setGuestToken(null);
+      } catch (e) {
+        const code = e.response?.status;
+        if (code === 404 || code === 409) await setGuestToken(null);
+      }
+    }
     try {
       const { data } = await api.get("/auth/me");
       setUser(data);

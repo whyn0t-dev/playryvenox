@@ -5,6 +5,5 @@ export function cn(...inputs) {
   return twMerge(clsx(inputs));
 }
 
-// 👇 AJOUTE ÇA
-export const API_URL =
-  import.meta.env.VITE_API_URL || "https://playryvenox.onrender.com";
+// Kept for backward compatibility; prefer API_ROOT from lib/api.
+export const API_URL = (process.env.REACT_APP_BACKEND_URL || "https://playryvenox.onrender.com").replace(/\/$/, "");

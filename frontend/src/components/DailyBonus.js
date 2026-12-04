@@ -4,9 +4,10 @@ import { toast } from 'sonner';
 import { Gift, Clock, Flame, Sparkles, X, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../components/ui/button';
-import { supabase } from '../lib/supabase';
+import { authHeaders, API_ROOT } from '../lib/api';
+import { capabilities, happytime, showRewardedAd } from '../platform/platform';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = API_ROOT;
 
 export default function DailyBonus({ onClaim }) {
     const { t } = useTranslation();
@@ -18,17 +19,11 @@ export default function DailyBonus({ onClaim }) {
     const [countdown, setCountdown] = useState(0);
 
     const getAuthHeaders = async () => {
-        const {
-            data: { session },
-        } = await supabase.auth.getSession();
-
-        if (!session?.access_token) {
+        const headers = await authHeaders();
+        if (!headers.Authorization) {
             throw new Error(t('dailyBonus.session.noActive'));
         }
-
-        return {
-            Authorization: `Bearer ${session.access_token}`,
-        };
+        return headers;
     };
 
     const fetchStatus = useCallback(async () => {
@@ -95,6 +90,34 @@ export default function DailyBonus({ onClaim }) {
 
                 if (onClaim) {
                     onClaim(response.data.reward);
+                }
+
+                // CrazyGames: offer to double the reward with a rewarded video.
+                if (capabilities.rewardedAds && response.data.can_double) {
+                    toast(t('dailyBonus.double.offer'), {
+                        duration: 15000,
+                        action: {
+                            label: t('dailyBonus.double.button'),
+                            onClick: async () => {
+                                const watched = await showRewardedAd();
+                                if (!watched) {
+                                    toast.error(t('ads.unavailable'));
+                                    return;
+                                }
+                                try {
+                                    const headers = await authHeaders();
+                                    const r = await axios.post(`${API}/daily/double`, {}, { headers });
+                                    toast.success(t('dailyBonus.double.done', {
+                                        reward: Math.floor(r.data.extra_reward).toLocaleString(),
+                                    }));
+                                    happytime();
+                                    if (onClaim) onClaim(r.data.extra_reward);
+                                } catch (e) {
+                                    toast.error(e.response?.data?.detail || t('dailyBonus.errors.claimFailed'));
+                                }
+                            },
+                        },
+                    });
                 }
             }
         } catch (error) {

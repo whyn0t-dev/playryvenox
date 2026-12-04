@@ -10,10 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sqlalchemy import delete, func, update
+
 from database import get_db
-from dependencies import sanitize_username, unique_username
+from dependencies import get_current_user, sanitize_username, unique_username
 from rate_limits import ip_key, limiter
-from models import User
+from models import BaseBuilding, BaseStats, PlayerAchievement, PlayerStats, PlayerUpgrade, User
 from security import (
     CrazyGamesTokenError,
     hash_secret,
@@ -28,6 +30,10 @@ platform_router = APIRouter(prefix="/platform", tags=["platform"])
 
 class GuestSessionRequest(BaseModel):
     guest_token: str | None = Field(default=None, max_length=200)
+
+
+class LinkGuestRequest(BaseModel):
+    guest_token: str = Field(min_length=10, max_length=200)
 
 
 class CrazyGamesSessionRequest(BaseModel):
@@ -157,3 +163,43 @@ async def crazygames_session(
         except IntegrityError:
             await db.rollback()
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Please retry")
+
+
+# Progress tables keyed by user_id that move with a guest's progress.
+_PROGRESS_TABLES = (PlayerStats, PlayerUpgrade, PlayerAchievement, BaseBuilding, BaseStats)
+FRESH_ACCOUNT_MAX_TOTAL = 1_000
+
+
+@platform_router.post("/link-guest")
+@limiter.limit("10/minute")
+async def link_guest(
+    request: Request,
+    data: LinkGuestRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """playryvenox.com: a guest who creates an email account keeps their
+    progress. Only allowed into a fresh account (never overwrites progress)."""
+    if user.is_guest:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Already a guest account")
+    guest = await _find_guest(db, data.guest_token)
+    if not guest:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guest not found")
+
+    target_total = (
+        await db.execute(
+            select(func.coalesce(func.max(PlayerStats.total_users_generated), 0))
+            .where(PlayerStats.user_id == user.id)
+        )
+    ).scalar() or 0
+    if target_total > FRESH_ACCOUNT_MAX_TOTAL:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This account already has progress")
+
+    # Lock both users' rows for the move.
+    await db.execute(select(User.id).where(User.id.in_([user.id, guest.id])).with_for_update())
+    for model in _PROGRESS_TABLES:
+        await db.execute(delete(model).where(model.user_id == user.id))
+        await db.execute(update(model).where(model.user_id == guest.id).values(user_id=user.id))
+    await db.execute(delete(User).where(User.id == guest.id))
+    await db.commit()
+    return {"success": True}

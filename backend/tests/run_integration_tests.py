@@ -37,6 +37,8 @@ OLD = "11111111-1111-1111-1111-111111111111"
 async def fake_identity(token):
     if token == "supabase-old":
         return OLD, "old@player.fr", {}
+    if token == "supabase-new":
+        return "22222222-2222-2222-2222-222222222222", "new@player.fr", {"username": "NewPlayer"}
     raise dependencies._unauthorized("Invalid authentication token")
 dependencies._supabase_identity = fake_identity
 
@@ -172,6 +174,16 @@ async def main():
         g2 = (await c.post("/api/platform/guest", json={})).json()
         r = await c.post("/api/transfer/send", headers=H(g2["token"]), json={"recipient_username": "OldPlayer", "amount": 10})
         check("guest cannot send transfers", r.status_code == 403)
+
+        # ---- web guest creates an email account: progress moves over
+        g3 = (await c.post("/api/platform/guest", json={})).json()
+        await c.post("/api/game/click", headers=H(g3["token"]), json={"count": 20})
+        r = await c.post("/api/platform/link-guest", headers=H("supabase-new"), json={"guest_token": g3["guest_token"]})
+        st = (await c.get("/api/game/state", headers=H("supabase-new"))).json()
+        check("guest progress moved to new email account", r.status_code == 200 and st["total_clicks"] == 20, (r.text, st.get("total_clicks")))
+        g4 = (await c.post("/api/platform/guest", json={})).json()
+        r = await c.post("/api/platform/link-guest", headers=old, json={"guest_token": g4["guest_token"]})
+        check("link-guest refused into an account with progress", r.status_code == 409, r.status_code)
 
         # ---- delete account that has a base (was crashing before)
         r = await c.delete("/api/profile", headers=H(cg["token"]))

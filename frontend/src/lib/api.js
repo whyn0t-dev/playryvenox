@@ -37,7 +37,10 @@ api.interceptors.response.use(
   }
 );
 
-/** Legacy helper for pages still building headers by hand. */
+/** Current bearer token (any session kind), or null. */
+export const getAccessToken = () => tokenProvider();
+
+/** Helper for pages building headers by hand. */
 export async function authHeaders() {
   const token = await tokenProvider();
   return token ? { Authorization: `Bearer ${token}` } : {};

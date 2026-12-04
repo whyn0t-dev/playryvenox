@@ -16,7 +16,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 export default function Navbar({ soundEnabled, toggleSound }) {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout, canLogout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -140,6 +140,7 @@ export default function Navbar({ soundEnabled, toggleSound }) {
                 <span className="text-sm text-muted-foreground mr-2">
                   {user?.username}
                 </span>
+                {canLogout && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -150,6 +151,7 @@ export default function Navbar({ soundEnabled, toggleSound }) {
                   <LogOut className="w-4 h-4 mr-1" />
                   {t("navbar.logout")}
                 </Button>
+                )}
               </>
             ) : (
               <>
@@ -263,6 +265,7 @@ export default function Navbar({ soundEnabled, toggleSound }) {
                   >
                     {t("navbar.faq")}
                   </Link>
+                  {canLogout && (
                   <button
                     onClick={handleLogout}
                     className="px-4 py-2 text-left text-destructive hover:bg-destructive/10"
@@ -272,6 +275,7 @@ export default function Navbar({ soundEnabled, toggleSound }) {
                       {t("navbar.logout")}
                     </span>
                   </button>
+                  )}
                 </>
               ) : (
                 <>

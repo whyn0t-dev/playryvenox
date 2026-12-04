@@ -351,3 +351,149 @@
         margin: 0 1rem;
     }
 }
+/* ==========================================================================
+   Game screen (shared by playryvenox.com/game and the CrazyGames build)
+   ========================================================================== */
+.game-shell {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 4rem); /* below the site navbar */
+  min-height: 520px;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0.5rem 0.75rem 0.75rem;
+  gap: 0.5rem;
+}
+.platform-crazygames .game-shell {
+  height: 100dvh; /* full iframe, no page scroll */
+  min-height: 0;
+  max-width: none;
+}
+.platform-crazygames,
+.platform-crazygames body {
+  overflow: hidden;
+}
+
+.game-hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.75rem;
+  background: hsl(var(--card) / 0.7);
+  backdrop-filter: blur(8px);
+}
+
+.game-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid rgb(234 179 8 / 0.3);
+  border-radius: 0.5rem;
+  background: rgb(234 179 8 / 0.08);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.game-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(280px, 5fr) 7fr;
+  gap: 0.75rem;
+}
+.game-body--full {
+  grid-template-columns: 1fr;
+}
+
+.game-clicker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+
+.game-panel {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.75rem;
+  background: hsl(var(--card) / 0.6);
+  overflow: hidden;
+}
+.game-tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  border-bottom: 1px solid hsl(var(--border));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.game-tabs::-webkit-scrollbar {
+  display: none;
+}
+.game-tab {
+  display: inline-flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: hsl(var(--muted-foreground));
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+.game-tab:hover {
+  background: hsl(var(--muted) / 0.6);
+}
+.game-tab--active {
+  background: hsl(var(--primary) / 0.15);
+  color: hsl(var(--primary));
+}
+.game-panel-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.75rem;
+  overscroll-behavior: contain;
+}
+
+/* Portrait / small screens: clicker on top, panel below (panel scrolls). */
+@media (max-width: 900px), (orientation: portrait) {
+  .game-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .game-clicker {
+    padding: 0.25rem;
+  }
+  .game-clicker .clicker-button {
+    transform: scale(0.8);
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .game-clicker .clicker-button {
+    transform: scale(0.7);
+  }
+}
+.touch-manipulation {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Pages embedded as tabs inside the CrazyGames build */
+.game-panel-content .min-h-screen {
+  min-height: 0 !important;
+}

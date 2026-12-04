@@ -20,8 +20,9 @@ import {
 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import axios from "axios";
+import { API_ROOT } from '../lib/api';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = API_ROOT;
 
 export default function HomePage() {
     const { isAuthenticated } = useAuth();
