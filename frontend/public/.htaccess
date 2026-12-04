@@ -1,0 +1,8 @@
+RewriteEngine On
+
+# Ne pas toucher aux fichiers existants
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+
+# Redirection vers index.html
+RewriteRule ^ index.html [L]
