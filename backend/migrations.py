@@ -58,6 +58,8 @@ STATEMENTS = [
     "CREATE INDEX IF NOT EXISTS idx_users_is_guest ON users (is_guest)",
     # --- 002: economy v2 (float effects, cached multipliers, viral, offline)
     "ALTER TABLE upgrades ALTER COLUMN effect TYPE DOUBLE PRECISION",
+    # some databases have a CHECK limiting upgrade types to click/passive: allow synergy
+    "ALTER TABLE upgrades DROP CONSTRAINT IF EXISTS upgrades_type_check",
     "ALTER TABLE player_stats ALTER COLUMN click_power TYPE DOUBLE PRECISION",
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS synergy_pct DOUBLE PRECISION NOT NULL DEFAULT 0",
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS click_multiplier DOUBLE PRECISION",
