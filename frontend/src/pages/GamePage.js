@@ -12,7 +12,8 @@ export default function GamePage({ soundEnabled, toggleSound }) {
         <link rel="canonical" href="https://playryvenox.com/game" />
       </Helmet>
       <div className="game-page-web">
-        <GameScreen soundEnabled={soundEnabled} toggleSound={toggleSound} />
+        {/* the site navbar already has the sound toggle */}
+        <GameScreen soundEnabled={soundEnabled} />
       </div>
     </>
   );

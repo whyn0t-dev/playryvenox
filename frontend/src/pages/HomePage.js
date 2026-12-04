@@ -21,6 +21,7 @@ import {
 import { Button } from "../components/ui/button";
 import axios from "axios";
 import { API_ROOT } from '../lib/api';
+import CompanySkyline from '../game/CompanySkyline';
 
 const API = API_ROOT;
 
@@ -80,21 +81,16 @@ export default function HomePage() {
 
             <div className="min-h-screen">
                 <section className="relative py-20 lg:py-32 overflow-hidden border-b border-border">
-                    <div
-                        className="absolute inset-0 z-0"
-                        style={{
-                            backgroundImage:
-                                "url(https://images.unsplash.com/photo-1639066648921-82d4500abf1a?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTB8MHwxfHNlYXJjaHwxfHxkYXJrJTIwc2VydmVyJTIwcm9vbSUyMHRlY2h8ZW58MHx8fHwxNzc1Mzc3NzgzfDA&ixlib=rb-4.1.0&q=85)",
-                            backgroundSize: "cover",
-                            backgroundPosition: "center",
-                        }}
-                    >
-                        <div className="absolute inset-0 bg-black/80" />
-                        <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/60 to-background" />
+                    {/* Signature visual shared with the game: the company skyline */}
+                    <div className="absolute inset-0 z-0 pointer-events-none" aria-hidden="true">
+                        <div className="absolute inset-x-0 bottom-0 h-full opacity-70">
+                            <CompanySkyline stageIndex={5} towers={11} litRatio={0.5} />
+                        </div>
+                        <div className="absolute inset-0 bg-gradient-to-b from-background via-background/70 to-transparent" />
                     </div>
 
                     <div className="absolute inset-0 z-0 pointer-events-none">
-                        <div className="absolute top-20 left-1/2 -translate-x-1/2 w-[600px] h-[600px] bg-primary/10 blur-3xl rounded-full" />
+                        <div className="absolute top-20 left-1/2 -translate-x-1/2 w-[600px] h-[600px] bg-ultraviolet-500/20 blur-3xl rounded-full" />
                     </div>
 
                     <div className="container mx-auto px-4 relative z-10">

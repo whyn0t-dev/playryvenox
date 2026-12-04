@@ -44,6 +44,7 @@ from game_logic import (
     VIRAL_MIN_INTERVAL,
     aware,
     check_achievements,
+    crossed_click_or_total_target,
     current_click_value,
     frenzy_active,
     refresh_multipliers,
@@ -483,12 +484,14 @@ async def click(
     so auto-clickers gain nothing beyond a very fast human."""
     requested = data.count if data else 1
     stats, _ = await lock_stats(db, user.id)
+    before = (stats.total_clicks or 0, stats.total_users_generated or 0)
     accepted = consume_clicks(stats, requested)
     gained = accepted * current_click_value(stats)
     stats.current_users += gained
     stats.total_users_generated += gained
     stats.total_clicks = (stats.total_clicks or 0) + accepted
-    unlocked = await check_achievements(db, stats) if accepted else []
+    after = (stats.total_clicks, stats.total_users_generated)
+    unlocked = await check_achievements(db, stats) if crossed_click_or_total_target(before, after) else []
     await db.commit()
     return {
         "accepted": accepted,

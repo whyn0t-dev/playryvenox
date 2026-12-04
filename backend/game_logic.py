@@ -147,16 +147,19 @@ def apply_passive_income(stats: PlayerStats, now: datetime | None = None) -> flo
 
 
 async def lock_stats(db: AsyncSession, user_id) -> tuple[PlayerStats, float]:
-    """Return the player's stats row locked FOR UPDATE, passive income applied."""
-    await ensure_player_stats(db, user_id)
-    stats = (
-        await db.execute(
-            select(PlayerStats)
-            .where(PlayerStats.user_id == user_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
+    """Return the player's stats row locked FOR UPDATE, passive income applied.
+
+    Hot path: one SELECT ... FOR UPDATE. The INSERT only runs for a brand-new player."""
+    query = (
+        select(PlayerStats)
+        .where(PlayerStats.user_id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    stats = (await db.execute(query)).scalar_one_or_none()
+    if stats is None:
+        await ensure_player_stats(db, user_id)
+        stats = (await db.execute(query)).scalar_one()
     if stats.click_multiplier is None or stats.passive_multiplier is None or stats.offline_cap_hours is None:
         # First request under the current economy (new player, or existing
         # player after the economy-v2 migration): rebuild everything from levels.
@@ -249,6 +252,17 @@ ACHIEVEMENTS = [
     ("architect", "base", "buildings", 10, 250_000),
 ]
 ACHIEVEMENT_IDS = {a[0] for a in ACHIEVEMENTS}
+_CLICK_TARGETS = sorted(t for _, _, m, t, _ in ACHIEVEMENTS if m == "total_clicks")
+_TOTAL_TARGETS = sorted(t for _, _, m, t, _ in ACHIEVEMENTS if m == "total_users_generated")
+
+
+def crossed_click_or_total_target(before: tuple[float, float], after: tuple[float, float]) -> bool:
+    """True if a click/total achievement threshold was crossed between two
+    snapshots (clicks, total). Lets the hot click path skip the achievement
+    queries entirely in the common case."""
+    return any(before[0] < t <= after[0] for t in _CLICK_TARGETS) or any(
+        before[1] < t <= after[1] for t in _TOTAL_TARGETS
+    )
 
 
 async def achievement_metrics(db: AsyncSession, stats: PlayerStats) -> dict:

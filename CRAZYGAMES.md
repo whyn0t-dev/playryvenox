@@ -65,7 +65,38 @@ yarn build:crazygames   # crée crazygames-build.zip
 sont référencés mais absents du dépôt : ajoute-les dans `frontend/public/`
 (sinon pas de musique ni d'icône, sur le site comme sur CrazyGames).
 
-## 5. Tests
+## 5. Économie et équilibrage
+
+Tous les chiffres du jeu sont dans **`backend/economy.py`** (améliorations, coût ×1,15 par niveau,
+paliers ×2, prestige, bâtiments, bonus quotidien). Au démarrage, le serveur synchronise le catalogue
+en base : un changement d'équilibre = modifier ce fichier + redéployer. Les niveaux des joueurs ne
+sont jamais touchés.
+
+Avant de modifier un chiffre, mesure l'effet :
+
+```bash
+python tools/economy_sim.py 0.25 1 3 10   # progression d'un joueur sur 15 min, 1 h, 3 h, 10 h
+```
+
+Repères actuels (5 clics/s) : 1 M d'utilisateurs ≈ 5 min, premier prestige (1 Md) ≈ 50 min,
+un achat toutes les ~2 min après 3 h, toutes les améliorations débloquées en ~10 h.
+
+## 6. Capacité serveur
+
+Un joueur actif envoie ~0,5 requête/s (clics groupés toutes les 2 s, resynchronisation toutes
+les 30 s). Mesuré sur une seule instance : **300 joueurs simultanés, clics à 20 ms de latence
+médiane, CPU ~30 %**. Au-delà :
+- sur Render, passe `WEB_CONCURRENCY=2` (ou plus) et lance
+  `uvicorn server:app --host 0.0.0.0 --port $PORT --workers $WEB_CONCURRENCY` ;
+- les limites de requêtes (slowapi) sont alors par processus : c'est acceptable, le plafond
+  anti-triche des clics est, lui, stocké en base et reste exact.
+
+## 7. Polices
+
+Bricolage Grotesque et Figtree sont **intégrées au build** (`@fontsource-variable`) : plus aucune
+requête vers Google Fonts (RGPD, et le jeu ne dépend d'aucun serveur externe pour s'afficher).
+
+## 8. Tests
 
 ```bash
 # Base Postgres JETABLE uniquement (le schéma est effacé !)

@@ -2,19 +2,20 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
-  Bot, Building2, Crown, Gift, Loader2, MousePointer, ShoppingCart, SendHorizontal, Trophy, User, Users, Award, Volume2, VolumeX, Zap,
+  Award, Building2, Crown, Flame, Gift, Loader2, Megaphone, ShoppingCart, SendHorizontal, Trophy, User, Volume2, VolumeX,
 } from "lucide-react";
-import { Button } from "../components/ui/button";
 import DailyBonus from "../components/DailyBonus";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
-import { IS_CRAZYGAMES, capabilities, happytime, showCrazyGamesLogin, showRewardedAd } from "../platform/platform";
+import { IS_CRAZYGAMES, capabilities, happytime, onAdStateChange, showCrazyGamesLogin, showRewardedAd } from "../platform/platform";
 import useGameEngine from "./useGameEngine";
 import { AchievementsPanel, LeaderboardPanel, PrestigePanel, TransferPanel, UpgradesPanel } from "./Panels";
+import CompanySkyline from "./CompanySkyline";
+import { stageFor } from "./stages";
+import { setSfxEnabled } from "./sfx";
 import { formatDuration, formatNumber, formatRate } from "./format";
 
-// Heavy screens (three.js) are only downloaded when opened: keeps the
-// initial download small, which portals measure.
+// Heavy screens (three.js) are only downloaded when opened.
 const BasePage = lazy(() => import("../pages/BasePage"));
 const ProfilePage = lazy(() => import("../pages/ProfilePage"));
 
@@ -26,10 +27,17 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
   const [tab, setTab] = useState("upgrades");
   const [achKey, setAchKey] = useState(0);
 
+  // sound effects follow the sound toggle and are muted during ads
+  useEffect(() => {
+    setSfxEnabled(soundEnabled);
+    return onAdStateChange((playing) => setSfxEnabled(soundEnabled && !playing));
+  }, [soundEnabled]);
+
+  const anyAffordable = (state?.upgrades || []).some((u) => displayUsers >= u.cost);
   const tabs = [
-    { id: "upgrades", icon: ShoppingCart, label: t("tabs.upgrades") },
+    { id: "upgrades", icon: ShoppingCart, label: t("tabs.upgrades"), dot: anyAffordable && tab !== "upgrades" },
     { id: "achievements", icon: Award, label: t("tabs.achievements") },
-    { id: "prestige", icon: Crown, label: t("tabs.prestige"), badge: state?.prestige?.available_gain > 0 },
+    { id: "prestige", icon: Crown, label: t("tabs.prestige"), dot: state?.prestige?.available_gain > 0 },
     { id: "leaderboard", icon: Trophy, label: t("tabs.leaderboard") },
     ...(user && !user.is_guest ? [{ id: "transfer", icon: SendHorizontal, label: t("tabs.transfer") }] : []),
     ...(IS_CRAZYGAMES
@@ -54,7 +62,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
     return (
       <div className="flex h-full min-h-[60vh] flex-col items-center justify-center gap-3 p-6 text-center">
         <p>{t("game.errors.syncFailed")}</p>
-        <Button onClick={() => engine.refresh()}>{t("common.retry")}</Button>
+        <button className="game-btn game-btn--primary" onClick={() => engine.refresh()}>{t("common.retry")}</button>
       </div>
     );
   }
@@ -63,30 +71,28 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
 
   return (
     <div className="game-shell" data-testid="game-page">
-      {/* ------------------------------------------------ HUD */}
       <header className="game-hud">
         <div className="flex min-w-0 items-center gap-2">
           {user?.avatar_url ? (
-            <img src={user.avatar_url} alt="" className="h-8 w-8 rounded-full" />
+            <img src={user.avatar_url} alt="" className="h-9 w-9 rounded-full" />
           ) : (
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/20 text-primary">
-              <User className="h-4 w-4" />
+            <div className="grid h-9 w-9 place-items-center rounded-full bg-primary text-primary-foreground">
+              <Building2 className="h-4 w-4" />
             </div>
           )}
           <div className="min-w-0 leading-tight">
-            <div className="truncate text-sm font-semibold">{user?.username}</div>
+            <div className="truncate text-sm font-bold">{user?.username}</div>
             <div className="text-[11px] text-muted-foreground">
               {t("game.level")} {state.level}
-              {state.prestige?.points > 0 && <span className="ml-1 text-fuchsia-300">★{state.prestige.points}</span>}
+              {state.prestige?.points > 0 && <span className="ml-1 font-bold text-ultraviolet-300">★{state.prestige.points}</span>}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2 sm:gap-4">
-          <HudStat icon={Users} value={formatNumber(displayUsers)} label={t("game.stats.currentUsers")} glow />
-          <HudStat icon={MousePointer} value={`+${formatRate(state.click_power)}`} label={t("game.stats.clickPower")} className="text-cyan-300" />
-          <HudStat icon={Bot} value={`+${formatRate(state.passive_income)}/s`} label={t("game.stats.passiveIncome")} className="text-emerald-300" />
+        <div className="flex items-center gap-3 sm:gap-5">
+          <HudStat value={`+${formatRate(state.click_power)}`} label={t("hud.perClick")} kind="click" />
+          <HudStat value={`+${formatRate(state.passive_income)}/s`} label={t("hud.perSecond")} kind="passive" />
           {toggleSound && (
-            <button onClick={toggleSound} className="rounded-md p-2 hover:bg-muted" aria-label={t("common.sound")}>
+            <button onClick={toggleSound} className="rounded-lg p-2 hover:bg-muted" aria-label={soundEnabled ? t("common.soundOff") : t("common.soundOn")}>
               {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
             </button>
           )}
@@ -95,50 +101,30 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
 
       {user?.is_guest && <GuestBanner />}
 
-      {/* ------------------------------------------------ body */}
       <div className={`game-body ${fullWidthTab ? "game-body--full" : ""}`}>
         {!fullWidthTab && (
-          <section className="game-clicker">
-            <Clicker engine={engine} displayUsers={displayUsers} />
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <DailyBonus
-                onClaim={() => {
-                  engine.refresh();
-                  setAchKey((k) => k + 1);
-                }}
-              />
-              {capabilities.rewardedAds && <BoostButton onReward={engine.applyServerUsers} />}
-            </div>
-          </section>
+          <CompanyColumn engine={engine} onReward={() => setAchKey((k) => k + 1)} />
         )}
 
         <section className="game-panel">
           <nav className="game-tabs" role="tablist">
-            {tabs.map(({ id, icon: Icon, label, badge }) => (
-              <button
-                key={id}
-                role="tab"
-                aria-selected={tab === id}
-                onClick={() => setTab(id)}
-                className={`game-tab ${tab === id ? "game-tab--active" : ""}`}
-              >
+            {tabs.map(({ id, icon: Icon, label, dot }) => (
+              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`game-tab ${tab === id ? "game-tab--active" : ""}`}>
                 <Icon className="h-4 w-4" />
                 <span className="hidden sm:inline">{label}</span>
-                {badge && <span className="ml-1 h-2 w-2 rounded-full bg-fuchsia-400" />}
+                {dot && <span className="game-tab__dot" />}
               </button>
             ))}
           </nav>
           <div className="game-panel-content">
             {tab === "upgrades" && (
-              <UpgradesPanel upgrades={state.upgrades} users={displayUsers} buying={engine.buying} onBuy={engine.buyUpgrade} />
+              <UpgradesPanel upgrades={state.upgrades} users={displayUsers} buying={engine.buying} onBuy={engine.buyUpgrade} growth={state.economy?.cost_growth} />
             )}
-            {tab === "achievements" && <AchievementsPanel refreshKey={achKey + (state.total_clicks > 0 ? 1 : 0)} />}
-            {tab === "prestige" && (
-              <PrestigePanel prestige={state.prestige} total={state.total_users_generated} onPrestige={engine.prestige} />
-            )}
+            {tab === "achievements" && <AchievementsPanel refreshKey={achKey} />}
+            {tab === "prestige" && <PrestigePanel prestige={state.prestige} total={state.total_users_generated} onPrestige={engine.prestige} />}
             {tab === "leaderboard" && <LeaderboardPanel me={user} />}
             {tab === "transfer" && <TransferPanel users={displayUsers} onDone={engine.refresh} />}
-            {(tab === "base" || tab === "profile") && (
+            {fullWidthTab && (
               <Suspense fallback={<Loader2 className="mx-auto mt-8 h-6 w-6 animate-spin text-primary" />}>
                 {tab === "base" ? <BasePage embedded /> : <ProfilePage embedded />}
               </Suspense>
@@ -146,51 +132,96 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
           </div>
         </section>
       </div>
+
+      {engine.welcomeBack && <WelcomeBack data={engine.welcomeBack} engine={engine} />}
     </div>
   );
 }
 
-function HudStat({ icon: Icon, value, label, className = "", glow }) {
+function HudStat({ value, label, kind }) {
   return (
-    <div className="text-right" title={label}>
-      <div className={`flex items-center justify-end gap-1 font-mono text-sm font-bold sm:text-base ${glow ? "text-glow" : ""} ${className}`}>
-        <Icon className="h-3.5 w-3.5 opacity-70" />
-        {value}
-      </div>
-      <div className="hidden text-[10px] text-muted-foreground md:block">{label}</div>
+    <div className={`hud-stat hud-stat--${kind}`}>
+      <div className="hud-stat__value">{value}</div>
+      <div className="hud-stat__label">{label}</div>
     </div>
   );
 }
 
-function Clicker({ engine, displayUsers }) {
+/* ------------------------------------------------------------ company column */
+function CompanyColumn({ engine, onReward }) {
+  const { t } = useTranslation();
+  const { state, displayUsers, frenzy } = engine;
+  const { index, stage, next, progress } = stageFor(state.total_users_generated || 0);
+  const lit = Math.min(0.85, 0.25 + Math.log10(1 + (state.passive_income || 0)) / 10);
+  const frenzyLeft = frenzy ? Math.max(0, Math.ceil((frenzy.until - Date.now()) / 1000)) : 0;
+
+  return (
+    <section className="game-clicker">
+      <CompanySkyline stageIndex={index} towers={stage.towers} litRatio={lit} />
+      <ViralSpawner engine={engine} />
+
+      <div className="company-stage">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="company-stage__name">{t(`stages.${stage.id}`)}</span>
+          {next && <span className="company-stage__next">{t("stages.next", { name: t(`stages.${next.id}`), amount: formatNumber(next.at, 0) })}</span>}
+        </div>
+        <div className="progress-bar mt-1.5"><div className="progress-bar-fill" style={{ width: `${Math.round(progress * 100)}%` }} /></div>
+      </div>
+
+      <div className="relative mt-3 text-center">
+        <div className="big-counter" data-testid="main-user-counter">{formatNumber(displayUsers)}</div>
+        <div className="big-counter__unit">{t("game.usersUnit")}</div>
+      </div>
+
+      <Clicker engine={engine} frenzy={!!frenzy} />
+
+      <div className="relative flex min-h-[2.5rem] flex-wrap items-center justify-center gap-2">
+        {frenzy ? (
+          <span className="frenzy-meter"><Flame className="h-4 w-4" />{t("viral.frenzyActive", { mult: frenzy.mult, seconds: frenzyLeft })}</span>
+        ) : (
+          <>
+            <DailyBonus onClaim={() => { engine.refresh(); onReward(); }} />
+            {capabilities.rewardedAds && (
+              <BoostButton
+                onReward={engine.applyServerUsers}
+                preview={Math.max((state.passive_income || 0) * 600, (state.click_power || 1) * 100)}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Clicker({ engine, frenzy }) {
   const { t } = useTranslation();
   const ref = useRef(null);
   const [floats, setFloats] = useState([]);
-  const [bump, setBump] = useState(false);
+  const [pressed, setPressed] = useState(false);
   const idRef = useRef(0);
 
   const onClick = useCallback(
     (e) => {
       const gained = engine.click();
       const rect = ref.current?.getBoundingClientRect();
-      const x = e && e.clientX && rect ? e.clientX - rect.left : (rect?.width || 160) / 2;
-      const y = e && e.clientY && rect ? e.clientY - rect.top : (rect?.height || 160) / 2;
+      const x = e && e.clientX && rect ? e.clientX - rect.left : (rect?.width || 200) / 2 + (Math.random() - 0.5) * 60;
+      const y = e && e.clientY && rect ? e.clientY - rect.top : (rect?.height || 200) / 3;
       const id = idRef.current++;
-      setFloats((f) => [...f.slice(-12), { id, x, y, value: gained }]);
-      setTimeout(() => setFloats((f) => f.filter((p) => p.id !== id)), 700);
-      setBump(true);
-      setTimeout(() => setBump(false), 120);
+      setFloats((f) => [...f.slice(-14), { id, x, y, value: gained, frenzy }]);
+      setTimeout(() => setFloats((f) => f.filter((p) => p.id !== id)), 760);
     },
-    [engine]
+    [engine, frenzy]
   );
 
-  // Space / Enter also click (ignored while typing in a field)
   useEffect(() => {
     const onKey = (e) => {
       if (e.repeat || !["Space", "Enter"].includes(e.code)) return;
       const tag = (document.activeElement?.tagName || "").toLowerCase();
-      if (["input", "textarea", "select", "button"].includes(tag)) return;
+      if (["input", "textarea", "select", "button", "a"].includes(tag)) return;
       e.preventDefault();
+      setPressed(true);
+      setTimeout(() => setPressed(false), 70);
       onClick(null);
     };
     window.addEventListener("keydown", onKey);
@@ -198,50 +229,88 @@ function Clicker({ engine, displayUsers }) {
   }, [onClick]);
 
   return (
-    <div className="flex flex-col items-center">
-      <div className={`counter-display text-glow-strong text-4xl sm:text-5xl lg:text-6xl ${bump ? "counter-bump" : ""}`} data-testid="main-user-counter">
-        {formatNumber(displayUsers)}
-      </div>
-      <div className="mb-4 text-sm text-muted-foreground">{t("game.users")}</div>
-      <div className="relative" ref={ref}>
-        <button
-          onPointerDown={(e) => {
-            e.preventDefault(); // instant on touch, no 300ms delay / double-tap zoom
-            onClick(e);
-          }}
-          className="clicker-button no-select glow-pulse touch-manipulation"
-          data-testid="launch-campaign-btn"
-          aria-label={`${t("game.clicker.launch")} ${t("game.clicker.campaign")}`}
-        >
-          <Zap className="mb-1 h-10 w-10 text-primary-foreground sm:h-12 sm:w-12" />
-          <span className="text-xs font-bold tracking-wide text-primary-foreground sm:text-sm">{t("game.clicker.launch")}</span>
-          <span className="text-xs font-bold tracking-wide text-primary-foreground sm:text-sm">{t("game.clicker.campaign")}</span>
-        </button>
-        {floats.map((f) => (
-          <div
-            key={f.id}
-            className="float-up pointer-events-none absolute font-mono text-xl font-bold text-primary"
-            style={{ left: f.x, top: f.y, transform: "translate(-50%, -50%)" }}
-          >
-            +{formatRate(f.value)}
-          </div>
-        ))}
-      </div>
+    <div className="clicker-zone" ref={ref}>
+      <button
+        onPointerDown={(e) => {
+          e.preventDefault(); // instant on touch: no 300 ms delay, no double-tap zoom
+          setPressed(true);
+          onClick(e);
+        }}
+        onPointerUp={() => setPressed(false)}
+        onPointerLeave={() => setPressed(false)}
+        className={`clicker-button no-select touch-manipulation ${pressed ? "is-pressed" : ""} ${frenzy ? "is-frenzy" : ""}`}
+        data-testid="launch-campaign-btn"
+        aria-label={t("game.clicker.aria")}
+      >
+        <Megaphone className="h-9 w-9" strokeWidth={2.4} />
+        <span className="clicker-label">{t("game.clicker.launch")}</span>
+        <span className="clicker-sub">{t("game.clicker.sub")}</span>
+      </button>
+      {floats.map((f) => (
+        <div key={f.id} className={`float-gain ${f.frenzy ? "float-gain--frenzy" : ""}`} style={{ left: f.x, top: f.y, transform: "translate(-50%, -50%)" }}>
+          +{formatRate(f.value)}
+        </div>
+      ))}
     </div>
   );
 }
 
-function BoostButton({ onReward }) {
+/* ------------------------------------------------------------ viral moments */
+function ViralSpawner({ engine }) {
+  const { t } = useTranslation();
+  const [bubble, setBubble] = useState(null);
+  const timer = useRef(null);
+  const wait = engine.state?.viral?.seconds_until_available ?? 0;
+
+  const schedule = useCallback((minDelaySec) => {
+    clearTimeout(timer.current);
+    // first appearance after the server cooldown, then every 1.5–4 min
+    const delay = (minDelaySec + 45 + Math.random() * 150) * 1000;
+    timer.current = setTimeout(() => {
+      if (document.visibilityState !== "visible") return schedule(10);
+      setBubble({ left: 10 + Math.random() * 65, top: 15 + Math.random() * 45, id: Date.now() });
+      timer.current = setTimeout(() => {
+        setBubble(null);
+        schedule(0);
+      }, 12000);
+    }, delay);
+  }, []);
+
+  useEffect(() => {
+    schedule(wait);
+    return () => clearTimeout(timer.current);
+    // only on mount: later cooldowns are handled after each claim
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!bubble) return null;
+  return (
+    <button
+      key={bubble.id}
+      className="viral-bubble"
+      style={{ left: `${bubble.left}%`, top: `${bubble.top}%` }}
+      onClick={async () => {
+        setBubble(null);
+        clearTimeout(timer.current);
+        const res = await engine.claimViral();
+        schedule(res?.next_in ?? 90);
+      }}
+      data-testid="viral-bubble"
+    >
+      <Flame className="h-4 w-4" /> {t("viral.bubble")}
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------ rewarded boost */
+function BoostButton({ onReward, preview }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState(null);
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
-    api.get("/ads/boost").then((r) => {
-      setStatus(r.data);
-      setWait(r.data.seconds_until_available);
-    }).catch(() => {});
+    api.get("/ads/boost").then((r) => { setStatus(r.data); setWait(r.data.seconds_until_available); }).catch(() => {});
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
@@ -255,8 +324,7 @@ function BoostButton({ onReward }) {
     setBusy(true);
     const watched = await showRewardedAd();
     if (!watched) {
-      // no reward when the ad failed or was not available
-      toast.error(t("ads.unavailable"));
+      toast.error(t("ads.unavailable")); // no reward when the ad failed
       setBusy(false);
       return;
     }
@@ -266,22 +334,58 @@ function BoostButton({ onReward }) {
       happytime();
       onReward && onReward(data.current_users);
       setWait(data.cooldown_seconds);
-    } catch (e) {
+    } catch (_) {
       load();
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Button
-      onClick={go}
-      disabled={busy || wait > 0}
-      className="h-9 gap-2 bg-gradient-to-r from-amber-400 to-orange-500 font-bold text-black hover:opacity-90"
-      data-testid="ad-boost-btn"
-    >
+    <button onClick={go} disabled={busy || wait > 0} className="game-btn game-btn--prestige" data-testid="ad-boost-btn">
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Gift className="h-4 w-4" />}
-      {wait > 0 ? t("ads.boostWait", { time: formatDuration(wait) }) : t("ads.boostButton", { amount: formatNumber(status.next_reward) })}
-    </Button>
+      {wait > 0 ? t("ads.boostWait", { time: formatDuration(wait) }) : t("ads.boostButton", { amount: formatNumber(preview ?? status.next_reward) })}
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------ welcome back */
+function WelcomeBack({ data, engine }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const canDouble = capabilities.rewardedAds && data.can_double;
+  const double = async () => {
+    setBusy(true);
+    const watched = await showRewardedAd();
+    if (watched) {
+      try {
+        const { data: r } = await api.post("/ads/offline-double");
+        engine.applyServerUsers(r.current_users);
+        toast.success(t("welcome.doubled", { amount: formatNumber(r.extra_reward) }));
+        happytime();
+      } catch (_) {}
+    } else {
+      toast.error(t("ads.unavailable"));
+    }
+    setBusy(false);
+    engine.dismissWelcome();
+  };
+  return (
+    <div className="game-dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="wb-title">
+      <div className="game-dialog">
+        <h2 id="wb-title" className="font-display text-2xl font-extrabold">{t("welcome.title")}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t("welcome.text")}</p>
+        <div className="my-4 font-display text-4xl font-extrabold text-launch-300">+{formatNumber(data.gain)}</div>
+        <p className="mb-4 text-xs text-muted-foreground">{t("welcome.cap", { hours: data.cap_hours })}</p>
+        <div className="flex flex-col gap-2">
+          {canDouble && (
+            <button className="game-btn game-btn--prestige w-full" onClick={double} disabled={busy}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Gift className="h-4 w-4" />} {t("welcome.double")}
+            </button>
+          )}
+          <button className="game-btn game-btn--primary w-full" onClick={engine.dismissWelcome} autoFocus>{t("welcome.collect")}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -290,19 +394,17 @@ function GuestBanner() {
   if (IS_CRAZYGAMES) {
     return (
       <div className="game-banner">
-        <span>{t("guest.crazygames")}</span>
-        <Button size="sm" variant="outline" onClick={() => showCrazyGamesLogin()}>
-          {t("guest.crazygamesButton")}
-        </Button>
+        <span className="hidden sm:inline">{t("guest.crazygames")}</span>
+        <span className="sm:hidden">{t("guest.crazygamesShort")}</span>
+        <button className="game-btn game-btn--ghost h-8 px-3 text-xs" onClick={() => showCrazyGamesLogin()}>{t("guest.crazygamesButton")}</button>
       </div>
     );
   }
   return (
     <div className="game-banner">
-      <span>{t("guest.web")}</span>
-      <a href="/register" className="text-sm font-semibold text-primary underline">
-        {t("guest.webButton")}
-      </a>
+      <span className="hidden sm:inline">{t("guest.web")}</span>
+      <span className="sm:hidden">{t("guest.webShort")}</span>
+      <a href="/register" className="text-sm font-bold text-launch-300 underline underline-offset-2">{t("guest.webButton")}</a>
     </div>
   );
 }
