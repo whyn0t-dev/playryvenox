@@ -5,6 +5,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 import asyncio
+import secrets
 import logging
 import os
 import re
@@ -15,17 +16,38 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.cors import CORSMiddleware
 
 from base import base_router
 from database import AsyncSessionLocal, Base, engine, get_db
 from dependencies import get_current_user, supabase
-from game_logic import (
+from economy import (
+    COST_GROWTH,
+    MILESTONES,
     PRESTIGE_BONUS_PER_POINT,
     PRESTIGE_MIN_TOTAL,
-    MAX_OFFLINE_SECONDS,
+    UPGRADES,
+    bulk_cost,
+    daily_reward,
+    max_affordable,
+    milestone_multiplier,
+    next_milestone,
+    upgrade_cost,
+    upgrade_output,
+)
+from game_logic import (
+    FRENZY_MULT,
+    FRENZY_SECONDS,
+    VIRAL_CASH_SECONDS,
+    VIRAL_MIN_INTERVAL,
+    aware,
     check_achievements,
+    current_click_value,
+    frenzy_active,
+    refresh_multipliers,
+    upgrade_levels,
     consume_clicks,
     effective_click_power,
     effective_passive_income,
@@ -125,6 +147,21 @@ class UserLogin(BaseModel):
 
 class BuyUpgradeRequest(BaseModel):
     upgrade_id: str
+    # 1..100 levels, or "max" (as many as affordable)
+    quantity: int | str = 1
+
+    @field_validator("quantity")
+    @classmethod
+    def validate_quantity(cls, v):
+        if v == "max":
+            return v
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            raise ValueError("Invalid quantity")
+        if not 1 <= n <= 100:
+            raise ValueError("Invalid quantity")
+        return n
 
     @field_validator("upgrade_id")
     @classmethod
@@ -163,100 +200,7 @@ class TransferUsersRequest(BaseModel):
 # ===========================================
 # GAME CONSTANTS
 # ===========================================
-INITIAL_UPGRADES = [
-    {
-        "id": "landing_page",
-        "name": "Landing Page",
-        "type": "click",
-        "effect": 1,
-        "base_cost": 100,
-        "description": "+1 per click",
-        "sort_order": 1,
-    },
-    {
-        "id": "email_capture",
-        "name": "Email Capture",
-        "type": "click",
-        "effect": 2,
-        "base_cost": 2500,
-        "description": "+2 per click",
-        "sort_order": 2,
-    },
-    {
-        "id": "growth_copywriting",
-        "name": "Growth Copywriting",
-        "type": "click",
-        "effect": 4,
-        "base_cost": 50000,
-        "description": "+4 per click",
-        "sort_order": 3,
-    },
-    {
-        "id": "paid_ads",
-        "name": "Paid Ads",
-        "type": "click",
-        "effect": 8,
-        "base_cost": 2500000,
-        "description": "+8 per click",
-        "sort_order": 4,
-    },
-    {
-        "id": "viral_referral",
-        "name": "Viral Referral Loop",
-        "type": "click",
-        "effect": 15,
-        "base_cost": 250000000,
-        "description": "+15 per click",
-        "sort_order": 5,
-    },
-    {
-        "id": "intern",
-        "name": "Intern",
-        "type": "passive",
-        "effect": 1,
-        "base_cost": 500,
-        "description": "+1/sec",
-        "sort_order": 6,
-    },
-    {
-        "id": "automation_bot",
-        "name": "Automation Bot",
-        "type": "passive",
-        "effect": 3,
-        "base_cost": 25000,
-        "description": "+3/sec",
-        "sort_order": 7,
-    },
-    {
-        "id": "ai_agent",
-        "name": "AI Agent",
-        "type": "passive",
-        "effect": 10,
-        "base_cost": 2500000,
-        "description": "+10/sec",
-        "sort_order": 8,
-    },
-    {
-        "id": "cloud_infra",
-        "name": "Cloud Infrastructure",
-        "type": "passive",
-        "effect": 30,
-        "base_cost": 500000000,
-        "description": "+30/sec",
-        "sort_order": 9,
-    },
-    {
-        "id": "global_expansion",
-        "name": "Global Expansion",
-        "type": "passive",
-        "effect": 100,
-        "base_cost": 100000000000,
-        "description": "+100/sec",
-        "sort_order": 10,
-    },
-]
-
-VALID_UPGRADE_IDS = {u["id"] for u in INITIAL_UPGRADES}
+# Upgrade catalogue and costs live in economy.py (synced to the DB at startup).
 
 # ===========================================
 # TRANSFER CONSTANTS
@@ -267,37 +211,21 @@ TRANSFER_FEE_PERCENT = 0.30  # 30%
 TRANSFER_MIN_LEVEL = 20  # was 500 (~2500 upgrade levels: unreachable)
 
 
-def calculate_upgrade_cost(base_cost: float, level: int) -> float:
-    return round(base_cost * (1.65**level), 2)
+calculate_upgrade_cost = upgrade_cost
 
 
 # ===========================================
 # DAILY BONUS CONSTANTS
 # ===========================================
 DAILY_BONUS_COOLDOWN_HOURS = 24
-DAILY_BONUS_BASE_REWARD = 100  # Base users reward
-DAILY_STREAK_MULTIPLIERS = {
-    1: 1.0,  # Day 1: 100 users
-    2: 1.5,  # Day 2: 150 users
-    3: 2.0,  # Day 3: 200 users
-    4: 3.0,  # Day 4: 300 users
-    5: 4.0,  # Day 5: 400 users
-    6: 5.0,  # Day 6: 500 users
-    7: 10.0,  # Day 7: 1000 users (big bonus!)
-}
 MAX_STREAK_DAYS = 7  # Streak resets after day 7
 
 
-def calculate_daily_bonus(level: int, streak: int) -> int:
-    """Calculate daily bonus based on player level and streak"""
-    # Base reward scales with level
-    level_bonus = DAILY_BONUS_BASE_REWARD * (1 + (level - 1) * 0.5)
-    # Apply streak multiplier
-    streak_day = min(
-        streak + 1, MAX_STREAK_DAYS
-    )  # +1 because streak is current, we're calculating next
-    multiplier = DAILY_STREAK_MULTIPLIERS.get(streak_day, 1.0)
-    return int(level_bonus * multiplier)
+def calculate_daily_bonus(stats: PlayerStats, streak: int) -> int:
+    """Next reward for a player whose current streak is `streak`: scales with
+    production (5 min of income + 50 clicks per streak unit), x10 on day 7."""
+    streak_day = min(streak + 1, MAX_STREAK_DAYS)
+    return daily_reward(effective_passive_income(stats), effective_click_power(stats), streak_day)
 
 
 def get_daily_bonus_status(stats: PlayerStats) -> dict:
@@ -310,7 +238,7 @@ def get_daily_bonus_status(stats: PlayerStats) -> dict:
             "available": True,
             "seconds_until_available": 0,
             "current_streak": 0,
-            "next_reward": calculate_daily_bonus(stats.level, 0),
+            "next_reward": calculate_daily_bonus(stats, 0),
             "total_claims": stats.total_daily_claims or 0,
         }
 
@@ -334,7 +262,7 @@ def get_daily_bonus_status(stats: PlayerStats) -> dict:
             "available": True,
             "seconds_until_available": 0,
             "current_streak": current_streak,
-            "next_reward": calculate_daily_bonus(stats.level, current_streak),
+            "next_reward": calculate_daily_bonus(stats, current_streak),
             "total_claims": stats.total_daily_claims or 0,
         }
     else:
@@ -344,7 +272,7 @@ def get_daily_bonus_status(stats: PlayerStats) -> dict:
             "available": False,
             "seconds_until_available": seconds_remaining,
             "current_streak": stats.daily_streak or 0,
-            "next_reward": calculate_daily_bonus(stats.level, stats.daily_streak or 0),
+            "next_reward": calculate_daily_bonus(stats, stats.daily_streak or 0),
             "total_claims": stats.total_daily_claims or 0,
         }
 
@@ -360,17 +288,18 @@ class ClickRequest(BaseModel):
 # ===========================================
 def effective_total_expr():
     """Leaderboard score in SQL: lifetime total + passive income earned since the
-    last server calculation (capped at 24h), so idle players are ranked fairly
+    last server calculation (capped by the player's offline cap), so idle players are ranked fairly
     without loading every player into memory."""
     elapsed = func.greatest(
         0,
         func.least(
             func.extract("epoch", func.now() - PlayerStats.last_calculated_at),
-            MAX_OFFLINE_SECONDS,
+            func.coalesce(PlayerStats.offline_cap_hours, 8) * 3600,
         ),
     )
-    income = PlayerStats.passive_income * (
-        1 + func.coalesce(PlayerStats.prestige_points, 0) * PRESTIGE_BONUS_PER_POINT
+    income = PlayerStats.passive_income * func.coalesce(
+        PlayerStats.passive_multiplier,
+        1 + func.coalesce(PlayerStats.prestige_points, 0) * PRESTIGE_BONUS_PER_POINT,
     )
     return func.coalesce(PlayerStats.total_users_generated, 0) + income * elapsed
 
@@ -397,6 +326,38 @@ def stats_payload(stats: PlayerStats) -> dict:
         "level": stats.level,
         "total_clicks": int(stats.total_clicks or 0),
         "prestige": prestige_info(stats),
+        "synergy_pct": stats.synergy_pct or 0,
+        "click_multiplier": round(stats.click_multiplier or 1, 4),
+        "passive_multiplier": round(stats.passive_multiplier or 1, 4),
+        "offline_cap_hours": stats.offline_cap_hours,
+        "frenzy": frenzy_payload(stats),
+    }
+
+
+def frenzy_payload(stats: PlayerStats) -> dict | None:
+    if not frenzy_active(stats):
+        return None
+    return {
+        "mult": stats.frenzy_mult,
+        "seconds_left": max(0, int((aware(stats.frenzy_until) - utc_now()).total_seconds())),
+    }
+
+
+def upgrade_payload(u: dict, level: int, users: float) -> dict:
+    cost = upgrade_cost(u["base_cost"], level)
+    return {
+        "id": u["id"],
+        "name": u["name"],
+        "type": u["type"],
+        "effect": u["effect"],
+        "description": u["description"],
+        "base_cost": u["base_cost"],
+        "level": level,
+        "cost": cost,
+        "can_afford": users >= cost,
+        "output": upgrade_output(u, level) if u["type"] != "synergy" else u["effect"] * level,
+        "milestone_mult": milestone_multiplier(level) if u["type"] != "synergy" else 1,
+        "next_milestone": next_milestone(level) if u["type"] != "synergy" else None,
     }
 
 
@@ -478,36 +439,35 @@ async def get_game_state(
     unlocked = await check_achievements(db, stats)
     await db.commit()
 
-    player_upgrades = (
-        await db.execute(select(PlayerUpgrade).where(PlayerUpgrade.user_id == user.id))
-    ).scalars().all()
-    levels = {pu.upgrade_id: pu.level for pu in player_upgrades}
-    all_upgrades = (await db.execute(select(Upgrade).order_by(Upgrade.sort_order))).scalars().all()
-
-    upgrades_data = []
-    for upgrade in all_upgrades:
-        level = levels.get(upgrade.id, 0)
-        cost = calculate_upgrade_cost(upgrade.base_cost, level)
-        upgrades_data.append(
-            {
-                "id": upgrade.id,
-                "name": upgrade.name,
-                "type": upgrade.type,
-                "effect": upgrade.effect,
-                "description": upgrade.description,
-                "level": level,
-                "cost": cost,
-                "can_afford": stats.current_users >= cost,
-            }
-        )
-
+    levels = await upgrade_levels(db, user.id)
+    users = stats.current_users or 0
     return {
         **stats_payload(stats),
-        "upgrades": upgrades_data,
+        "upgrades": [upgrade_payload(u, levels.get(u["id"], 0), users) for u in UPGRADES],
+        "economy": {"cost_growth": COST_GROWTH, "milestones": list(MILESTONES)},
         "offline_earned": round(offline_earned, 2),
+        "welcome_back": welcome_back_payload(stats, offline_earned),
+        "viral": viral_payload(stats),
         "achievements_unlocked": unlocked,
         "server_time": utc_now().isoformat(),
     }
+
+
+def welcome_back_payload(stats: PlayerStats, offline_earned: float) -> dict | None:
+    """Shown as a 'welcome back' popup; can be doubled once with a rewarded ad."""
+    if offline_earned < 1 or not stats.last_offline_at:
+        return None
+    return {
+        "gain": round(offline_earned, 2),
+        "can_double": not stats.offline_doubled,
+        "cap_hours": stats.offline_cap_hours,
+    }
+
+
+def viral_payload(stats: PlayerStats) -> dict:
+    last = aware(stats.last_viral_at)
+    wait = 0 if not last else max(0, int((VIRAL_MIN_INTERVAL - (utc_now() - last)).total_seconds()))
+    return {"seconds_until_available": wait}
 
 
 @game_router.post("/click")
@@ -524,7 +484,7 @@ async def click(
     requested = data.count if data else 1
     stats, _ = await lock_stats(db, user.id)
     accepted = consume_clicks(stats, requested)
-    gained = accepted * effective_click_power(stats)
+    gained = accepted * current_click_value(stats)
     stats.current_users += gained
     stats.total_users_generated += gained
     stats.total_clicks = (stats.total_clicks or 0) + accepted
@@ -537,6 +497,8 @@ async def click(
         "current_users": round(stats.current_users, 2),
         "total_users_generated": round(stats.total_users_generated, 2),
         "total_clicks": int(stats.total_clicks),
+        "click_value": round(current_click_value(stats), 2),
+        "frenzy": frenzy_payload(stats),
         "achievements_unlocked": unlocked,
     }
 
@@ -549,25 +511,28 @@ async def buy_upgrade(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    upgrade_id = data.upgrade_id
-    if upgrade_id not in VALID_UPGRADE_IDS:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid upgrade")
-    upgrade = (await db.execute(select(Upgrade).where(Upgrade.id == upgrade_id))).scalar_one_or_none()
+    """Buy 1..100 levels, or "max" (as many as affordable), in one transaction."""
+    upgrade = next((u for u in UPGRADES if u["id"] == data.upgrade_id), None)
     if not upgrade:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Upgrade not found")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid upgrade")
 
     stats, _ = await lock_stats(db, user.id)  # row lock: no double spend
     player_upgrade = (
         await db.execute(
             select(PlayerUpgrade).where(
-                PlayerUpgrade.user_id == user.id, PlayerUpgrade.upgrade_id == upgrade_id
+                PlayerUpgrade.user_id == user.id, PlayerUpgrade.upgrade_id == upgrade["id"]
             )
         )
     ).scalar_one_or_none()
     current_level = player_upgrade.level if player_upgrade else 0
-    cost = calculate_upgrade_cost(upgrade.base_cost, current_level)
 
-    if stats.current_users < cost:
+    if data.quantity == "max":
+        count = max_affordable(upgrade["base_cost"], current_level, stats.current_users)
+    else:
+        count = int(data.quantity)
+    cost = bulk_cost(upgrade["base_cost"], current_level, count) if count else upgrade_cost(upgrade["base_cost"], current_level)
+
+    if count <= 0 or stats.current_users < cost:
         await db.commit()  # persist passive income, release lock
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -576,11 +541,12 @@ async def buy_upgrade(
 
     stats.current_users -= cost
     if player_upgrade:
-        player_upgrade.level += 1
+        player_upgrade.level += count
     else:
-        player_upgrade = PlayerUpgrade(user_id=user.id, upgrade_id=upgrade_id, level=1)
+        player_upgrade = PlayerUpgrade(user_id=user.id, upgrade_id=upgrade["id"], level=count)
         db.add(player_upgrade)
     new_level = player_upgrade.level
+    milestone_reached = milestone_multiplier(new_level) > milestone_multiplier(current_level)
 
     await recalculate_player_stats(db, stats)
     unlocked = await check_achievements(db, stats)
@@ -588,11 +554,14 @@ async def buy_upgrade(
 
     return {
         "success": True,
-        "upgrade_id": upgrade_id,
-        "upgrade_name": upgrade.name,
+        "upgrade_id": upgrade["id"],
+        "upgrade_name": upgrade["name"],
+        "bought": count,
         "new_level": new_level,
         "cost": cost,
-        "next_cost": calculate_upgrade_cost(upgrade.base_cost, new_level),
+        "next_cost": upgrade_cost(upgrade["base_cost"], new_level),
+        "milestone_reached": milestone_reached,
+        "upgrade": upgrade_payload(upgrade, new_level, stats.current_users),
         "current_users": round(stats.current_users, 2),
         "click_power": round(effective_click_power(stats), 2),
         "passive_income": round(effective_passive_income(stats), 2),
@@ -629,9 +598,46 @@ async def do_prestige(
     stats.current_users = 0
     await reset_upgrades(db, user.id)
     await recalculate_player_stats(db, stats)
+    await refresh_multipliers(db, stats)
     unlocked = await check_achievements(db, stats)
     await db.commit()
     return {"success": True, "gained_points": gain, **stats_payload(stats), "achievements_unlocked": unlocked}
+
+
+@game_router.post("/viral")
+@limiter.limit("10/minute")
+async def claim_viral(request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """A "viral moment" bubble the player caught. Server decides the reward:
+    either a click frenzy (x7 for 20 s) or 2 minutes of production at once.
+    The client only shows bubbles; the server enforces at most one per 90 s."""
+    stats, _ = await lock_stats(db, user.id)
+    now = utc_now()
+    last = aware(stats.last_viral_at)
+    if last and now - last < VIRAL_MIN_INTERVAL:
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too soon")
+    stats.last_viral_at = now
+    stats.total_virals = (stats.total_virals or 0) + 1
+    if secrets.randbelow(2) == 0:
+        stats.frenzy_until = now + timedelta(seconds=FRENZY_SECONDS)
+        stats.frenzy_mult = FRENZY_MULT
+        result = {"type": "frenzy", "mult": FRENZY_MULT, "seconds": FRENZY_SECONDS}
+    else:
+        reward = max(
+            100.0,
+            effective_passive_income(stats) * VIRAL_CASH_SECONDS + effective_click_power(stats) * 40,
+        )
+        stats.current_users += reward
+        stats.total_users_generated += reward
+        result = {"type": "cash", "reward": round(reward, 2)}
+    unlocked = await check_achievements(db, stats)
+    await db.commit()
+    return {
+        **result,
+        "current_users": round(stats.current_users, 2),
+        "next_in": int(VIRAL_MIN_INTERVAL.total_seconds()),
+        "achievements_unlocked": unlocked,
+    }
 
 
 @api_router.get("/achievements")
@@ -679,6 +685,24 @@ async def ad_boost(request: Request, user: User = Depends(get_current_user), db:
         "current_users": round(stats.current_users, 2),
         "cooldown_seconds": int(AD_BOOST_COOLDOWN.total_seconds()),
     }
+
+
+@ads_router.post("/offline-double")
+@limiter.limit("6/minute")
+async def double_offline(request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Rewarded ad on the welcome-back popup: earn the offline gain again, once,
+    within 10 minutes of coming back."""
+    stats, _ = await lock_stats(db, user.id)
+    last = aware(stats.last_offline_at)
+    if not last or stats.offline_doubled or (stats.last_offline_gain or 0) <= 0 or utc_now() - last > timedelta(minutes=10):
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nothing to double")
+    extra = stats.last_offline_gain
+    stats.current_users += extra
+    stats.total_users_generated += extra
+    stats.offline_doubled = True
+    await db.commit()
+    return {"extra_reward": round(extra, 2), "current_users": round(stats.current_users, 2)}
 
 
 @ads_router.get("/boost")
@@ -888,7 +912,7 @@ async def claim_daily_bonus(request: Request, user: User = Depends(get_current_u
         "new_streak": new_streak,
         "total_claims": stats.total_daily_claims,
         "current_users": round(stats.current_users, 2),
-        "next_reward": calculate_daily_bonus(stats.level, new_streak),
+        "next_reward": calculate_daily_bonus(stats, new_streak),
         "next_available_in": DAILY_BONUS_COOLDOWN_HOURS * 3600,
         "can_double": True,
         "achievements_unlocked": unlocked,
@@ -1109,13 +1133,16 @@ async def startup():
         await conn.run_sync(Base.metadata.create_all)
     await run_migrations(engine)
 
+    # Upgrade catalogue is defined in economy.py: upsert it so balance changes
+    # ship with the code. Player levels (player_upgrades) are never touched.
     async with AsyncSessionLocal() as db:
-        existing = set((await db.execute(select(Upgrade.id))).scalars().all())
-        missing = [u for u in INITIAL_UPGRADES if u["id"] not in existing]
-        if missing:
-            logger.info("Seeding %d upgrade(s)...", len(missing))
-            for upgrade_data in missing:
-                db.add(Upgrade(**upgrade_data))
-            await db.commit()
+        for u in UPGRADES:
+            values = {k: u[k] for k in ("id", "name", "type", "effect", "base_cost", "description", "sort_order")}
+            await db.execute(
+                pg_insert(Upgrade.__table__)
+                .values(**values)
+                .on_conflict_do_update(index_elements=["id"], set_={k: v for k, v in values.items() if k != "id"})
+            )
+        await db.commit()
 
     logger.info(f"Database initialized (Environment: {ENVIRONMENT})")

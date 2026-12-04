@@ -56,7 +56,24 @@ STATEMENTS = [
     END $$""",
     # --- leaderboard ------------------------------------------------------
     "CREATE INDEX IF NOT EXISTS idx_users_is_guest ON users (is_guest)",
+    # --- 002: economy v2 (float effects, cached multipliers, viral, offline)
+    "ALTER TABLE upgrades ALTER COLUMN effect TYPE DOUBLE PRECISION",
+    "ALTER TABLE player_stats ALTER COLUMN click_power TYPE DOUBLE PRECISION",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS synergy_pct DOUBLE PRECISION NOT NULL DEFAULT 0",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS click_multiplier DOUBLE PRECISION",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS passive_multiplier DOUBLE PRECISION",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS offline_cap_hours DOUBLE PRECISION",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS frenzy_until TIMESTAMPTZ",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS frenzy_mult DOUBLE PRECISION NOT NULL DEFAULT 1",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS last_viral_at TIMESTAMPTZ",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS total_virals INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS last_offline_gain DOUBLE PRECISION NOT NULL DEFAULT 0",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS last_offline_at TIMESTAMPTZ",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS offline_doubled BOOLEAN NOT NULL DEFAULT FALSE",
 ]
+# Existing players are moved to the new economy lazily: their cached
+# multipliers are NULL after this migration, which makes the next request
+# recompute click power / income from their (kept) upgrade levels.
 
 
 async def run_migrations(engine) -> None:

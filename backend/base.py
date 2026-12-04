@@ -9,7 +9,10 @@ from dependencies import get_current_user
 from models import BaseBuilding, BaseStats, User
 from fastapi import Request
 
-from game_logic import check_achievements, lock_stats
+from sqlalchemy import func
+
+from economy import BUILDING_BASE_COSTS, BUILDING_BONUSES, building_cost
+from game_logic import check_achievements, lock_stats, refresh_multipliers
 from rate_limits import limiter
 
 base_router = APIRouter(prefix="/base", tags=["base"])
@@ -17,14 +20,24 @@ base_router = APIRouter(prefix="/base", tags=["base"])
 GRID_WIDTH = 50
 GRID_HEIGHT = 50
 
-BUILDING_COSTS = {
-    "core": 0,
-    "generator": 200000,
-    "storage": 500000,
-    "wall": 3000,
-    "defense_tower": 15000,
-    "helicopter": 150000,
-}
+# Base prices; each extra building of a type costs x1.25 (economy.building_cost).
+BUILDING_COSTS = BUILDING_BASE_COSTS
+
+
+async def building_counts(db: AsyncSession, user_id) -> dict:
+    return dict(
+        (
+            await db.execute(
+                select(BaseBuilding.building_type, func.count())
+                .where(BaseBuilding.user_id == user_id)
+                .group_by(BaseBuilding.building_type)
+            )
+        ).all()
+    )
+
+
+def current_costs(counts: dict) -> dict:
+    return {t: building_cost(t, counts.get(t, 0)) for t in BUILDING_BASE_COSTS}
 
 
 class BuildRequest(BaseModel):
@@ -115,6 +128,9 @@ async def get_base_state(
         select(BaseBuilding).where(BaseBuilding.user_id == user.id)
     )
     buildings = result.scalars().all()
+    counts = {}
+    for b in buildings:
+        counts[b.building_type] = counts.get(b.building_type, 0) + 1
 
     return {
         "grid": {"width": base_stats.grid_width, "height": base_stats.grid_height},
@@ -129,7 +145,13 @@ async def get_base_state(
             for building in buildings
         ],
         "player": {"current_users": round(player_stats.current_users, 2)},
-        "building_costs": BUILDING_COSTS,
+        "building_costs": current_costs(counts),
+        "building_bonuses": BUILDING_BONUSES,
+        "bonuses": {
+            "click_multiplier": round(player_stats.click_multiplier or 1, 4),
+            "passive_multiplier": round(player_stats.passive_multiplier or 1, 4),
+            "offline_cap_hours": player_stats.offline_cap_hours,
+        },
     }
 
 
@@ -157,7 +179,8 @@ async def build_structure(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Core already exists"
         )
 
-    cost = BUILDING_COSTS[data.building_type]
+    owned = (await building_counts(db, user.id)).get(data.building_type, 0)
+    cost = building_cost(data.building_type, owned)
 
     if player_stats.current_users < cost:
         await db.commit()
@@ -178,6 +201,7 @@ async def build_structure(
     )
     db.add(building)
     await db.flush()
+    await refresh_multipliers(db, player_stats)  # buildings feed production
     unlocked = await check_achievements(db, player_stats)
     await db.commit()
 
@@ -192,6 +216,7 @@ async def build_structure(
         },
         "cost": cost,
         "remaining_users": round(player_stats.current_users, 2),
+        "next_cost": building_cost(data.building_type, owned + 1),
         "achievements_unlocked": unlocked,
     }
 
@@ -219,7 +244,10 @@ async def reset_base(
         grid_y=GRID_HEIGHT // 2,
     )
     db.add(core)
+    await db.flush()
 
+    player_stats, _ = await lock_stats(db, user.id)
+    await refresh_multipliers(db, player_stats)  # bonuses removed with buildings
     await db.commit()
 
     return {"success": True}

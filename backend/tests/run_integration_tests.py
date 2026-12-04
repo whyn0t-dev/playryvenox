@@ -58,9 +58,9 @@ async def main():
 
     # data preserved
     r = await sql("select current_users, total_users_generated from player_stats where user_id=:u", u=OLD)
-    check("existing player data preserved", r and r[0][1] == 9000000, r)
+    check("existing player data preserved", r and r[0][1] == 9000000000, r)
     r = await sql("select count(*) from upgrades")
-    check("missing upgrades seeded (2 -> 10)", r[0][0] == 10, r)
+    check("upgrade catalogue synced from economy.py (2 -> 17)", r[0][0] == 17, r)
     r = await sql("select is_nullable from information_schema.columns where table_name='users' and column_name='email'")
     check("email now nullable", r[0][0] == "YES")
 
@@ -71,7 +71,8 @@ async def main():
 
         # ---- web account still works
         r = await c.get("/api/game/state", headers=old)
-        check("web (Supabase) account: game state", r.status_code == 200 and r.json()["total_users_generated"] >= 9000000, r.text[:200])
+        check("web (Supabase) account: game state", r.status_code == 200 and r.json()["total_users_generated"] >= 9000000000, r.text[:200])
+        check("old player moved to new economy (landing 1 + intern 1 -> click 2, +1/s)", r.json()["click_power"] == 2 and r.json()["passive_income"] == 1, (r.json().get("click_power"), r.json().get("passive_income")))
         r = await c.get("/api/auth/me", headers=H("garbage-token"))
         check("invalid token rejected", r.status_code == 401)
 
@@ -95,10 +96,10 @@ async def main():
         ach = (await c.get("/api/achievements", headers=gh)).json()["achievements"]
         check("achievements listed", any(a["id"] == "first_click" and a["unlocked"] for a in ach))
 
-        # ---- double spend: give guest exactly enough for ONE landing_page (cost 100)
+        # ---- double spend: give guest exactly enough for ONE landing_page (cost 25)
         gid = g["user"]["id"]
         async with engine.begin() as conn:
-            await conn.execute(text("update player_stats set current_users=100, passive_income=0 where user_id=:u"), {"u": gid})
+            await conn.execute(text("update player_stats set current_users=25, passive_income=0 where user_id=:u"), {"u": gid})
             await conn.execute(text("update player_upgrades set level=0 where user_id=:u"), {"u": gid})
         rs = await asyncio.gather(*[c.post("/api/game/buy-upgrade", headers=gh, json={"upgrade_id": "landing_page"}) for _ in range(8)])
         ok = sum(1 for x in rs if x.status_code == 200)
@@ -120,13 +121,68 @@ async def main():
         # ---- prestige (old player has 9M lifetime -> 3 points)
         r = await c.post("/api/game/prestige", headers=old)
         p = r.json()
-        check("prestige gives floor(sqrt(9M/1M)) = 3 points", r.status_code == 200 and p["gained_points"] == 3, r.text[:300])
-        check("prestige resets current users, keeps lifetime", p.get("current_users") == 0 and p["total_users_generated"] >= 9000000)
+        check("prestige gives floor(sqrt(9B/1B)) = 3 points", r.status_code == 200 and p["gained_points"] == 3, r.text[:300])
+        check("prestige resets current users, keeps lifetime", p.get("current_users") == 0 and p["total_users_generated"] >= 9000000000)
         check("prestige multiplier 1.3 applied to click power", abs(p["click_power"] - 1.3) < 1e-6, p.get("click_power"))
         r = await c.post("/api/game/prestige", headers=old)
         check("prestige refused when no new points", r.status_code == 400)
         lv = (await sql("select sum(level) from player_upgrades where user_id=:u", u=OLD))[0][0]
         check("prestige reset upgrades", lv == 0, lv)
+
+        # ---- economy v2
+        st = (await c.get("/api/game/state", headers=old)).json()
+        check("catalogue of 17 upgrades served", len(st["upgrades"]) == 17, len(st.get("upgrades", [])))
+        ng = (await c.post("/api/platform/guest", json={})).json(); nh = H(ng["token"]); nid = ng["user"]["id"]
+        await c.get("/api/game/state", headers=nh)  # creates the stats row
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set current_users=1e9 where user_id=:u"), {"u": nid})
+        r = await c.post("/api/game/buy-upgrade", headers=nh, json={"upgrade_id": "landing_page", "quantity": 10})
+        b10 = r.json()
+        check("buy x10 in one call", r.status_code == 200 and b10["new_level"] == 10 and b10["bought"] == 10, r.text[:200])
+        check("milestone at level 10 doubles output", b10["milestone_reached"] and b10["upgrade"]["output"] == 20, b10.get("upgrade"))
+        expected = round(25 * (1.15**10 - 1) / 0.15, 2)
+        check("bulk price = geometric series", abs(b10["cost"] - expected) < 0.05, (b10["cost"], expected))
+        r = await c.post("/api/game/buy-upgrade", headers=nh, json={"upgrade_id": "intern", "quantity": "max"})
+        check("buy max", r.status_code == 200 and r.json()["bought"] > 50, r.text[:200])
+        r = await c.post("/api/game/buy-upgrade", headers=nh, json={"upgrade_id": "intern", "quantity": 0})
+        check("invalid quantity rejected", r.status_code == 422)
+        r = await c.post("/api/game/buy-upgrade", headers=nh, json={"upgrade_id": "community_flywheel"})
+        st = (await c.get("/api/game/state", headers=nh)).json()
+        check("synergy: clicks earn 1% of /s", st["synergy_pct"] == 1 and st["click_power"] > 20 + 0.009 * st["passive_income"], (st["synergy_pct"], st["click_power"], st["passive_income"]))
+
+        # viral moments
+        r1 = await c.post("/api/game/viral", headers=nh); r2 = await c.post("/api/game/viral", headers=nh)
+        check("viral moment then 90 s cooldown", r1.status_code == 200 and r1.json()["type"] in ("frenzy", "cash") and r2.status_code == 429, (r1.text[:150], r2.status_code))
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set frenzy_until=now()+interval '20 seconds', frenzy_mult=7, click_tokens=60 where user_id=:u"), {"u": nid})
+        cv = (await c.get("/api/game/state", headers=nh)).json()["click_power"]
+        r = await c.post("/api/game/click", headers=nh, json={"count": 10})
+        check("frenzy multiplies click gains x7", abs(r.json()["gained"] - 10 * cv * 7) / (10 * cv * 7) < 0.01, (r.json()["gained"], cv))
+
+        # welcome back (+ x2)
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set last_calculated_at=now()-interval '1 hour' where user_id=:u"), {"u": nid})
+        st = (await c.get("/api/game/state", headers=nh)).json()
+        wb = st["welcome_back"]
+        check("welcome back after 1 h away", wb and wb["gain"] > 0 and wb["can_double"], wb)
+        r = await c.post("/api/ads/offline-double", headers=nh); r2 = await c.post("/api/ads/offline-double", headers=nh)
+        check("offline gain doubled once", r.status_code == 200 and abs(r.json()["extra_reward"] - wb["gain"]) < 1 and r2.status_code == 400, (r.text[:100], r2.status_code))
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set last_calculated_at=now()-interval '30 hours' where user_id=:u"), {"u": nid})
+        st2 = (await c.get("/api/game/state", headers=nh)).json()
+        check("offline gain capped at 8 h", abs(st2["offline_earned"] - st2["passive_income"] * 8 * 3600) / st2["offline_earned"] < 0.01, (st2["offline_earned"], st2["passive_income"]))
+
+        # base buildings feed production
+        pm0 = st2["passive_multiplier"]
+        r = await c.post("/api/base/build", headers=nh, json={"building_type": "generator", "x": 5, "y": 5})
+        st3 = (await c.get("/api/game/state", headers=nh)).json()
+        check("generator gives +5% passive", r.status_code == 200 and abs(st3["passive_multiplier"] - pm0 * 1.05) < 1e-6, (r.text[:100], pm0, st3["passive_multiplier"]))
+        check("next generator costs x1.25", abs(r.json()["next_cost"] - 250000) < 1, r.json().get("next_cost"))
+        r = await c.post("/api/base/build", headers=nh, json={"building_type": "storage", "x": 6, "y": 5})
+        st4 = (await c.get("/api/game/state", headers=nh)).json()
+        check("storage extends offline cap to 10 h", st4["offline_cap_hours"] == 10, st4["offline_cap_hours"])
+        r = await c.get("/api/daily/status", headers=nh)
+        check("daily bonus scales with production", r.json()["next_reward"] > 1000, r.json().get("next_reward"))
 
         # ---- CrazyGames
         r = await c.post("/api/platform/crazygames", json={"cg_token": cg_token("cgUser1"), "guest_token": g["guest_token"]})
@@ -165,7 +221,7 @@ async def main():
 
         # ---- base build (needs passive applied + lock)
         async with engine.begin() as conn:
-            await conn.execute(text("update player_stats set current_users=3000 where user_id=:u"), {"u": OLD})
+            await conn.execute(text("update player_stats set current_users=3750, passive_income=0 where user_id=:u"), {"u": OLD})  # 2nd wall = 3000 x 1.25
         rs = await asyncio.gather(*[c.post("/api/base/build", headers=old, json={"building_type": "wall", "x": 10 + i, "y": 10}) for i in range(4)])
         ok = sum(1 for x in rs if x.status_code == 200)
         check("4 parallel walls with funds for 1 -> exactly 1", ok == 1, [x.status_code for x in rs])

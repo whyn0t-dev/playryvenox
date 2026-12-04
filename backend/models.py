@@ -62,7 +62,7 @@ class PlayerStats(Base):
     )
     current_users = Column(Float, default=0)
     total_users_generated = Column(Float, default=0, index=True)
-    click_power = Column(Integer, default=1)
+    click_power = Column(Float, default=1)
     passive_income = Column(Float, default=0)
     level = Column(Integer, default=1)
     last_calculated_at = Column(DateTime(timezone=True), default=utc_now)
@@ -86,6 +86,23 @@ class PlayerStats(Base):
     # Rewarded ad boost cooldown
     last_ad_boost_at = Column(DateTime(timezone=True), nullable=True)
 
+    # Cached derived values (see game_logic.refresh_multipliers)
+    synergy_pct = Column(Float, nullable=False, default=0)
+    click_multiplier = Column(Float, nullable=True)
+    passive_multiplier = Column(Float, nullable=True)
+    offline_cap_hours = Column(Float, nullable=True)
+
+    # Viral moments / frenzy
+    frenzy_until = Column(DateTime(timezone=True), nullable=True)
+    frenzy_mult = Column(Float, nullable=False, default=1)
+    last_viral_at = Column(DateTime(timezone=True), nullable=True)
+    total_virals = Column(Integer, nullable=False, default=0)
+
+    # Welcome-back reward (x2 with a rewarded ad)
+    last_offline_gain = Column(Float, nullable=False, default=0)
+    last_offline_at = Column(DateTime(timezone=True), nullable=True)
+    offline_doubled = Column(Boolean, nullable=False, default=False)
+
     user = relationship("User", back_populates="player_stats")
 
 
@@ -95,7 +112,7 @@ class Upgrade(Base):
     id = Column(String(50), primary_key=True)
     name = Column(String(100), nullable=False)
     type = Column(String(20), nullable=False, index=True)
-    effect = Column(Integer, nullable=False)
+    effect = Column(Float, nullable=False)
     base_cost = Column(Float, nullable=False)
     description = Column(String(255))
     sort_order = Column(Integer, default=0)
