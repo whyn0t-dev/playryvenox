@@ -7,7 +7,7 @@ Un seul code, deux versions :
 | Build | `yarn build` | `yarn build:crazygames` → `frontend/crazygames-build.zip` |
 | Connexion | Email (Supabase) **ou invité** | Automatique : compte CrazyGames, sinon invité |
 | Pubs | AdSense / GameMonetize | SDK CrazyGames uniquement (vidéo récompensée, midgame) |
-| Pages | Site complet (accueil, FAQ, légal…) | Jeu plein écran avec onglets (améliorations, succès, prestige, classement, base, profil) |
+| Pages | Site complet (accueil, FAQ, légal…) | Jeu plein écran avec onglets (améliorations, campagnes, rachats, expansion, levées, succès, prestige, classement, profil) |
 | Backend / base | **le même** (Render + Supabase) : un seul classement mondial | idem |
 
 La plateforme est choisie au build (`REACT_APP_PLATFORM=crazygames`) ou par l'URL
@@ -68,9 +68,21 @@ sont référencés mais absents du dépôt : ajoute-les dans `frontend/public/`
 ## 5. Économie et équilibrage
 
 Tous les chiffres du jeu sont dans **`backend/economy.py`** (améliorations, coût ×1,15 par niveau,
-paliers ×2, prestige, bâtiments, bonus quotidien). Au démarrage, le serveur synchronise le catalogue
+paliers ×2, prestige, campagnes et notoriété, rachats de startups, régions,
+levées de fonds, bonus quotidien). Au démarrage, le serveur synchronise le catalogue
 en base : un changement d'équilibre = modifier ce fichier + redéployer. Les niveaux des joueurs ne
 sont jamais touchés.
+
+Les quatre systèmes qui dépensent les utilisateurs générés :
+
+| Système | Onglet | Conservé au prestige ? |
+|---|---|---|
+| Campagnes marketing (4 campagnes à durée, 1 à 4 emplacements) | Campagnes | Notoriété oui, campagnes en cours non |
+| Rachat de startups (8 startups, prix ×3 par niveau) | Rachats | Non |
+| Expansion mondiale (7 régions, permanentes) | Expansion | Oui |
+| Levées de fonds (Seed → introduction en bourse) | Levées | Non |
+
+L'ancienne base 3D a été retirée : chaque bâtiment déjà construit a été converti une fois en 3 XP de notoriété.
 
 Avant de modifier un chiffre, mesure l'effet :
 

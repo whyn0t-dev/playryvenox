@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
-  Award, Briefcase, Building2, Crown, Flame, Gift, Globe2, Loader2, Megaphone, Radio, ShoppingCart, SendHorizontal, Trophy, User, Volume2, VolumeX,
+  Award, Briefcase, Building2, Crown, Flame, Gift, Globe2, Loader2, Megaphone, Radio, ShoppingCart, SendHorizontal, TrendingUp, Trophy, User, Volume2, VolumeX,
 } from "lucide-react";
 import DailyBonus from "../components/DailyBonus";
 import { useAuth } from "../contexts/AuthContext";
@@ -14,6 +14,7 @@ import AcquisitionsPanel from "./AcquisitionsPanel";
 import CampaignsPanel from "./CampaignsPanel";
 import CompanySkyline from "./CompanySkyline";
 import ExpansionPanel from "./ExpansionPanel";
+import FundingPanel from "./FundingPanel";
 import { stageFor } from "./stages";
 import { setSfxEnabled } from "./sfx";
 import { formatDuration, formatNumber, formatRate } from "./format";
@@ -42,6 +43,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
     { id: "campaigns", icon: Radio, label: t("tabs.campaigns"), dot: campaignsReady && tab !== "campaigns" },
     { id: "acquisitions", icon: Briefcase, label: t("tabs.acquisitions") },
     { id: "expansion", icon: Globe2, label: t("tabs.expansion") },
+    { id: "funding", icon: TrendingUp, label: t("tabs.funding") },
     { id: "achievements", icon: Award, label: t("tabs.achievements") },
     { id: "prestige", icon: Crown, label: t("tabs.prestige"), dot: state?.prestige?.available_gain > 0 },
     { id: "leaderboard", icon: Trophy, label: t("tabs.leaderboard") },
@@ -124,6 +126,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
             {tab === "campaigns" && <CampaignsPanel engine={engine} users={displayUsers} />}
             {tab === "acquisitions" && <AcquisitionsPanel engine={engine} users={displayUsers} />}
             {tab === "expansion" && <ExpansionPanel engine={engine} users={displayUsers} />}
+            {tab === "funding" && <FundingPanel engine={engine} />}
             {tab === "achievements" && <AchievementsPanel refreshKey={achKey} />}
             {tab === "prestige" && (
               <PrestigePanel prestige={state.prestige} total={state.total_users_generated} onPrestige={engine.prestige} runningCampaigns={state.campaigns?.running || 0} />
@@ -282,11 +285,15 @@ function ViralSpawner({ engine }) {
   const [bubble, setBubble] = useState(null);
   const timer = useRef(null);
   const wait = engine.state?.viral?.seconds_until_available ?? 0;
+  // series B ("viral rush") halves the server cooldown: bubbles come faster too
+  const rush = useRef(false);
+  rush.current = (engine.state?.viral?.interval ?? 90) < 90;
 
   const schedule = useCallback((minDelaySec) => {
     clearTimeout(timer.current);
     // first appearance after the server cooldown, then every 1.5–4 min
-    const delay = (minDelaySec + 45 + Math.random() * 150) * 1000;
+    // (about every 1 min with the series B perk)
+    const delay = (minDelaySec + (rush.current ? 10 + Math.random() * 40 : 45 + Math.random() * 150)) * 1000;
     timer.current = setTimeout(() => {
       if (document.visibilityState !== "visible") return schedule(10);
       setBubble({ left: 10 + Math.random() * 65, top: 15 + Math.random() * 45, id: Date.now() });

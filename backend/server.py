@@ -23,6 +23,7 @@ from starlette.middleware.cors import CORSMiddleware
 from acquisitions import acquisition_router
 from campaigns import campaign_router, campaign_summary, cancel_all_campaigns
 from expansion import expansion_router
+from funding import funding_router
 from database import AsyncSessionLocal, Base, engine, get_db
 from dependencies import get_current_user, supabase
 from economy import (
@@ -43,7 +44,6 @@ from game_logic import (
     FRENZY_MULT,
     FRENZY_SECONDS,
     VIRAL_CASH_SECONDS,
-    VIRAL_MIN_INTERVAL,
     aware,
     check_achievements,
     crossed_click_or_total_target,
@@ -61,7 +61,9 @@ from game_logic import (
     recalculate_player_stats,
     reset_acquisitions,
     reset_upgrades,
+    upgrade_price_factor,
     utc_now,
+    viral_interval,
 )
 from rate_limits import limiter
 from migrations import run_migrations
@@ -350,15 +352,18 @@ def frenzy_payload(stats: PlayerStats) -> dict | None:
     }
 
 
-def upgrade_payload(u: dict, level: int, users: float) -> dict:
-    cost = upgrade_cost(u["base_cost"], level)
+def upgrade_payload(u: dict, level: int, users: float, price_factor: float = 1.0) -> dict:
+    """price_factor < 1 when the seed round discount applies: base_cost is sent
+    already discounted, so the client's price formulas stay identical."""
+    base_cost = round(u["base_cost"] * price_factor, 4)
+    cost = upgrade_cost(base_cost, level)
     return {
         "id": u["id"],
         "name": u["name"],
         "type": u["type"],
         "effect": u["effect"],
         "description": u["description"],
-        "base_cost": u["base_cost"],
+        "base_cost": base_cost,
         "level": level,
         "cost": cost,
         "can_afford": users >= cost,
@@ -451,7 +456,7 @@ async def get_game_state(
     users = stats.current_users or 0
     return {
         **stats_payload(stats),
-        "upgrades": [upgrade_payload(u, levels.get(u["id"], 0), users) for u in UPGRADES],
+        "upgrades": [upgrade_payload(u, levels.get(u["id"], 0), users, upgrade_price_factor(stats)) for u in UPGRADES],
         "economy": {"cost_growth": COST_GROWTH, "milestones": list(MILESTONES)},
         "offline_earned": round(offline_earned, 2),
         "welcome_back": welcome_back_payload(stats, offline_earned),
@@ -475,8 +480,9 @@ def welcome_back_payload(stats: PlayerStats, offline_earned: float) -> dict | No
 
 def viral_payload(stats: PlayerStats) -> dict:
     last = aware(stats.last_viral_at)
-    wait = 0 if not last else max(0, int((VIRAL_MIN_INTERVAL - (utc_now() - last)).total_seconds()))
-    return {"seconds_until_available": wait}
+    interval = viral_interval(stats)
+    wait = 0 if not last else max(0, int((interval - (utc_now() - last)).total_seconds()))
+    return {"seconds_until_available": wait, "interval": int(interval.total_seconds())}
 
 
 @game_router.post("/click")
@@ -537,11 +543,13 @@ async def buy_upgrade(
     ).scalar_one_or_none()
     current_level = player_upgrade.level if player_upgrade else 0
 
+    factor = upgrade_price_factor(stats)
+    base_cost = round(upgrade["base_cost"] * factor, 4)
     if data.quantity == "max":
-        count = max_affordable(upgrade["base_cost"], current_level, stats.current_users)
+        count = max_affordable(base_cost, current_level, stats.current_users)
     else:
         count = int(data.quantity)
-    cost = bulk_cost(upgrade["base_cost"], current_level, count) if count else upgrade_cost(upgrade["base_cost"], current_level)
+    cost = bulk_cost(base_cost, current_level, count) if count else upgrade_cost(base_cost, current_level)
 
     if count <= 0 or stats.current_users < cost:
         await db.commit()  # persist passive income, release lock
@@ -570,9 +578,9 @@ async def buy_upgrade(
         "bought": count,
         "new_level": new_level,
         "cost": cost,
-        "next_cost": upgrade_cost(upgrade["base_cost"], new_level),
+        "next_cost": upgrade_cost(base_cost, new_level),
         "milestone_reached": milestone_reached,
-        "upgrade": upgrade_payload(upgrade, new_level, stats.current_users),
+        "upgrade": upgrade_payload(upgrade, new_level, stats.current_users, factor),
         "current_users": round(stats.current_users, 2),
         "click_power": round(effective_click_power(stats), 2),
         "passive_income": round(effective_passive_income(stats), 2),
@@ -593,7 +601,7 @@ async def get_prestige(user: User = Depends(get_current_user), db: AsyncSession 
 async def do_prestige(
     request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    """Reset current users, upgrades, acquired startups and running campaigns for permanent
+    """Reset current users, upgrades, acquired startups, funding rounds and running campaigns for permanent
     prestige points (+10% click power and passive income each). Lifetime
     total, brand level — and therefore leaderboard rank — are kept."""
     stats, _ = await lock_stats(db, user.id)
@@ -610,6 +618,7 @@ async def do_prestige(
     await reset_upgrades(db, user.id)
     await cancel_all_campaigns(db, user.id)  # their rewards were sized on the old run
     await reset_acquisitions(db, user.id)  # startups are sold with the company
+    stats.funding_round = 0  # the new startup raises again from the seed
     await recalculate_player_stats(db, stats)
     await refresh_multipliers(db, stats)
     unlocked = await check_achievements(db, stats)
@@ -622,11 +631,13 @@ async def do_prestige(
 async def claim_viral(request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """A "viral moment" bubble the player caught. Server decides the reward:
     either a click frenzy (x7 for 20 s) or 2 minutes of production at once.
-    The client only shows bubbles; the server enforces at most one per 90 s."""
+    The client only shows bubbles; the server enforces at most one per 90 s
+    (45 s after a series B round)."""
     stats, _ = await lock_stats(db, user.id)
     now = utc_now()
     last = aware(stats.last_viral_at)
-    if last and now - last < VIRAL_MIN_INTERVAL:
+    interval = viral_interval(stats)
+    if last and now - last < interval:
         await db.commit()
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too soon")
     stats.last_viral_at = now
@@ -649,7 +660,7 @@ async def claim_viral(request: Request, user: User = Depends(get_current_user), 
     return {
         **result,
         "current_users": round(stats.current_users, 2),
-        "next_in": int(VIRAL_MIN_INTERVAL.total_seconds()),
+        "next_in": int(interval.total_seconds()),
         "achievements_unlocked": unlocked,
     }
 
@@ -1139,6 +1150,7 @@ api_router.include_router(platform_router)
 api_router.include_router(campaign_router)
 api_router.include_router(acquisition_router)
 api_router.include_router(expansion_router)
+api_router.include_router(funding_router)
 app.include_router(api_router)
 
 

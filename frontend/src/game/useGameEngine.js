@@ -367,6 +367,25 @@ export default function useGameEngine() {
     [settle, t, announceAchievements]
   );
 
+  /** Funding: raise the next round (cash + multiplier + perk for this run). */
+  const raiseRound = useCallback(async () => {
+    try {
+      await settle();
+      const { data } = await api.post("/funding/raise");
+      setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
+      sfx.milestone();
+      toast.success(t("funding.raisedToast", { name: t(`funding.rounds.${data.raised}.name`), amount: formatNumber(data.cash) }));
+      happytime();
+      announceAchievements(data.achievements_unlocked);
+      fetchState(); // upgrade prices, viral pace, slots and offline cap may change
+      return data;
+    } catch (e) {
+      sfx.error();
+      toast.error(formatApiErrorDetail(e.response?.data?.detail) || t("funding.errors.raise"));
+      return null;
+    }
+  }, [settle, fetchState, t, announceAchievements]);
+
   /** Apply a reward computed by the server (ad boost, daily bonus…). */
   const applyServerUsers = useCallback((current) => {
     if (typeof current === "number") setBase(current);
@@ -389,6 +408,7 @@ export default function useGameEngine() {
     collectCampaigns,
     buyAcquisition,
     openRegion,
+    raiseRound,
     refresh: fetchState,
     applyServerUsers,
   };

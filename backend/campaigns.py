@@ -27,6 +27,7 @@ from economy import (
     brand_xp_for_level,
     campaign_price,
     campaign_rate,
+    funding_perks,
 )
 from game_logic import (
     aware,
@@ -49,6 +50,16 @@ class LaunchRequest(BaseModel):
 
 def current_rate(stats: PlayerStats) -> float:
     return campaign_rate(effective_passive_income(stats), effective_click_power(stats))
+
+
+def slot_count(stats: PlayerStats) -> int:
+    """Brand level slots + 1 after a series A round."""
+    return brand_bonuses(brand_level(stats.brand_xp or 0))["slots"] + funding_perks(stats.funding_round or 0)["campaign_slots"]
+
+
+def duration_for(stats: PlayerStats, campaign: dict) -> int:
+    """After the IPO, campaigns last half as long (same cost and reward)."""
+    return int(campaign["duration"] / funding_perks(stats.funding_round or 0)["campaign_speed"])
 
 
 def price_for(stats: PlayerStats, campaign: dict) -> tuple[float, float]:
@@ -101,13 +112,13 @@ def state_payload(stats: PlayerStats, rows: list[PlayerCampaign]) -> dict:
     now = utc_now()
     total = stats.total_users_generated or 0
     users = stats.current_users or 0
-    slots = brand_bonuses(brand_level(stats.brand_xp or 0))["slots"]
+    slots = slot_count(stats)
     catalog = []
     for c in CAMPAIGNS:
         cost, reward = price_for(stats, c)
         catalog.append({
             "id": c["id"],
-            "duration": c["duration"],
+            "duration": duration_for(stats, c),
             "cost": cost,
             "reward": reward,
             "xp": c["xp"],
@@ -166,7 +177,7 @@ async def launch_campaign(
     try:
         if (stats.total_users_generated or 0) < campaign["unlock_total"]:
             refuse("Campaign locked")
-        slots = brand_bonuses(brand_level(stats.brand_xp or 0))["slots"]
+        slots = slot_count(stats)
         used = {r.slot for r in rows}
         free = next((s for s in range(slots) if s not in used), None)
         if free is None:
@@ -185,7 +196,7 @@ async def launch_campaign(
         slot=free,
         campaign_id=campaign["id"],
         started_at=now,
-        ends_at=now + timedelta(seconds=campaign["duration"]),
+        ends_at=now + timedelta(seconds=duration_for(stats, campaign)),
         cost=cost,
         reward=reward,
         xp=campaign["xp"],

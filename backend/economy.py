@@ -205,6 +205,38 @@ def expansion_bonus(regions_open: int) -> float:
     return round(sum(r["bonus"] for r in REGIONS[: max(0, regions_open)]), 6)
 
 
+# ---------------------------------------------------------------- funding
+# Funding rounds, raised one after the other when the startup's production
+# ("valuation": income + 2 clicks/s, the campaign rate) reaches a threshold.
+# Each round pays cash (seconds of production), adds a multiplier to click and
+# income, and unlocks a mechanic. Rounds belong to the run: prestige resets them.
+FUNDING_ROUNDS = [
+    {"id": "seed", "min_rate": 1e3, "bonus": 0.10, "cash_seconds": 600, "perk": "upgrade_discount"},
+    {"id": "series_a", "min_rate": 5e4, "bonus": 0.15, "cash_seconds": 900, "perk": "campaign_slot"},
+    {"id": "series_b", "min_rate": 1e6, "bonus": 0.20, "cash_seconds": 1_200, "perk": "viral_rush"},
+    {"id": "series_c", "min_rate": 2.5e7, "bonus": 0.25, "cash_seconds": 1_800, "perk": "offline_hours"},
+    {"id": "ipo", "min_rate": 1e9, "bonus": 0.30, "cash_seconds": 3_600, "perk": "fast_campaigns"},
+]
+SEED_UPGRADE_DISCOUNT = 0.10     # seed: upgrades cost 10% less
+SERIES_C_OFFLINE_HOURS = 6       # series C: +6 h of offline earnings
+VIRAL_RUSH_INTERVAL = 45         # series B: viral moments every 45 s instead of 90 s
+IPO_CAMPAIGN_SPEED = 2           # IPO: campaigns last half as long
+
+
+def funding_perks(round_count: int) -> dict:
+    """Perks unlocked after `round_count` rounds (0..len(FUNDING_ROUNDS))."""
+    done = FUNDING_ROUNDS[: max(0, round_count)]
+    perks = {r["perk"] for r in done}
+    return {
+        "bonus": round(sum(r["bonus"] for r in done), 6),
+        "upgrade_discount": SEED_UPGRADE_DISCOUNT if "upgrade_discount" in perks else 0.0,
+        "campaign_slots": 1 if "campaign_slot" in perks else 0,
+        "viral_rush": "viral_rush" in perks,
+        "offline_hours": SERIES_C_OFFLINE_HOURS if "offline_hours" in perks else 0,
+        "campaign_speed": IPO_CAMPAIGN_SPEED if "fast_campaigns" in perks else 1,
+    }
+
+
 # ---------------------------------------------------------------- daily
 DAILY_STREAK_MULTIPLIERS = {1: 1.0, 2: 1.5, 3: 2.0, 4: 3.0, 5: 4.0, 6: 5.0, 7: 10.0}
 DAILY_BASE_REWARD = 100

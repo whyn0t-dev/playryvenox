@@ -333,6 +333,61 @@ async def main():
         ach = (await c.get("/api/achievements", headers=eh)).json()["achievements"]
         check("world domination achievement", any(a["id"] == "world_domination" and a["unlocked"] for a in ach))
 
+        # ---- funding rounds
+        fu = (await c.post("/api/platform/guest", json={})).json(); fh = H(fu["token"]); fid = fu["user"]["id"]
+        await c.get("/api/game/state", headers=fh)
+        fs = (await c.get("/api/funding/state", headers=fh)).json()
+        check("funding: 5 rounds, seed next, not ready at start", len(fs["rounds"]) == 5 and fs["rounds"][0]["state"] == "next" and not fs["rounds"][0]["ready"], fs["rounds"][0])
+        r = await c.post("/api/funding/raise", headers=fh)
+        check("raise refused below valuation", r.status_code == 400 and "Valuation" in r.text, r.text[:100])
+        async with engine.begin() as conn:
+            await conn.execute(text("insert into player_upgrades (id, user_id, upgrade_id, level) values (gen_random_uuid(), :u, 'intern', 100)"), {"u": fid})
+            await conn.execute(text("update player_stats set click_multiplier=null where user_id=:u"), {"u": fid})
+        st0 = (await c.get("/api/game/state", headers=fh)).json()
+        up0 = next(u for u in st0["upgrades"] if u["id"] == "landing_page")
+        u_before = (await sql("select current_users from player_stats where user_id=:u", u=fid))[0][0]
+        rs = await asyncio.gather(*[c.post("/api/funding/raise", headers=fh) for _ in range(4)])
+        okr = [x for x in rs if x.status_code == 200]
+        row = (await sql("select funding_round, current_users from player_stats where user_id=:u", u=fid))[0]
+        rate0 = st0["passive_income"] + 2 * st0["click_power"]
+        check("4 parallel raises -> seed raised once, cash = 10 min of valuation",
+              len(okr) == 1 and row[0] == 1 and abs(okr[0].json()["cash"] - 600 * rate0) / (600 * rate0) < 0.01, ([x.status_code for x in rs], row, okr[0].json().get("cash") if okr else None, rate0))
+        st1 = (await c.get("/api/game/state", headers=fh)).json()
+        up1 = next(u for u in st1["upgrades"] if u["id"] == "landing_page")
+        check("seed: +10% multipliers, upgrades -10%", abs(st1["passive_multiplier"] - 1.1) < 1e-6 and abs(up1["cost"] - up0["cost"] * 0.9) < 0.02, (st1["passive_multiplier"], up0["cost"], up1["cost"]))
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set current_users=1000 where user_id=:u"), {"u": fid})
+        r = await c.post("/api/game/buy-upgrade", headers=fh, json={"upgrade_id": "landing_page", "quantity": 1})
+        cu = (await sql("select current_users from player_stats where user_id=:u", u=fid))[0][0]
+        check("discounted price actually charged", r.status_code == 200 and abs(r.json()["cost"] - up1["cost"]) < 0.02, (r.text[:120], up1["cost"]))
+        async with engine.begin() as conn:
+            await conn.execute(text("insert into player_upgrades (id, user_id, upgrade_id, level) values (gen_random_uuid(), :u, 'quantum_ai', 100)"), {"u": fid})
+            await conn.execute(text("update player_stats set click_multiplier=null where user_id=:u"), {"u": fid})
+        for _ in range(4):
+            await c.post("/api/funding/raise", headers=fh)
+        fs = (await c.get("/api/funding/state", headers=fh)).json()
+        st = (await c.get("/api/game/state", headers=fh)).json()
+        cs = (await c.get("/api/campaigns/state", headers=fh)).json()
+        so = next(x for x in cs["catalog"] if x["id"] == "social_post")
+        check("all 5 rounds: +100%, +1 slot, viral every 45 s, +6 h offline, campaigns x2 faster",
+              fs["raised"] == 5 and abs(st["passive_multiplier"] - 2.0) < 1e-6 and cs["slots"] == 2 and st["viral"]["interval"] == 45
+              and st["offline_cap_hours"] == 14 and so["duration"] == 150,
+              (fs["raised"], st["passive_multiplier"], cs["slots"], st["viral"], st["offline_cap_hours"], so["duration"]))
+        r = await c.post("/api/funding/raise", headers=fh)
+        check("no round after IPO", r.status_code == 400)
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set last_viral_at=now()-interval '50 seconds' where user_id=:u"), {"u": fid})
+        r = await c.post("/api/game/viral", headers=fh)
+        check("viral rush: allowed after 50 s", r.status_code == 200 and r.json()["next_in"] == 45, r.text[:100])
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set total_users_generated=4e9 where user_id=:u"), {"u": fid})
+        r = await c.post("/api/game/prestige", headers=fh)
+        fs = (await c.get("/api/funding/state", headers=fh)).json()
+        st = (await c.get("/api/game/state", headers=fh)).json()
+        check("prestige resets funding rounds and their perks",
+              r.status_code == 200 and fs["raised"] == 0 and st["viral"]["interval"] == 90 and st["offline_cap_hours"] == 8
+              and abs(st["passive_multiplier"] - st["prestige"]["multiplier"]) < 0.01, (r.status_code, fs["raised"], st["viral"], st["offline_cap_hours"]))
+
         # ---- CrazyGames
         r = await c.post("/api/platform/crazygames", json={"cg_token": cg_token("cgUser1"), "guest_token": g["guest_token"]})
         cg = r.json()

@@ -117,6 +117,9 @@ class PlayerStats(Base):
     # World expansion: number of regions opened (permanent, kept on prestige)
     regions_open = Column(Integer, nullable=False, default=0)
 
+    # Funding rounds raised during the current run (reset on prestige)
+    funding_round = Column(Integer, nullable=False, default=0)
+
     user = relationship("User", back_populates="player_stats")
 
 
