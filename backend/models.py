@@ -103,6 +103,11 @@ class PlayerStats(Base):
     last_offline_at = Column(DateTime(timezone=True), nullable=True)
     offline_doubled = Column(Boolean, nullable=False, default=False)
 
+    # Marketing campaigns: brand XP is permanent (kept through prestige)
+    brand_xp = Column(Float, nullable=False, default=0)
+    total_campaigns = Column(Integer, nullable=False, default=0)
+    base_converted = Column(Boolean, nullable=False, default=False)
+
     user = relationship("User", back_populates="player_stats")
 
 
@@ -192,6 +197,26 @@ class PlayerAchievement(Base):
     __table_args__ = (PrimaryKeyConstraint("user_id", "achievement_id"),)
 
 
+class PlayerCampaign(Base):
+    """A running (or finished, not yet collected) marketing campaign.
+    Cost and reward are fixed at launch; the row is deleted on collect."""
+    __tablename__ = "player_campaigns"
+
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    slot = Column(Integer, nullable=False)
+    campaign_id = Column(String(50), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+    ends_at = Column(DateTime(timezone=True), nullable=False)
+    cost = Column(Float, nullable=False)
+    reward = Column(Float, nullable=False)
+    xp = Column(Integer, nullable=False)
+
+    __table_args__ = (PrimaryKeyConstraint("user_id", "slot"),)
+
+
+# Legacy 3D base (replaced by campaigns). Tables are kept so no data is lost.
 class BaseBuilding(Base):
     __tablename__ = "base_buildings"
 

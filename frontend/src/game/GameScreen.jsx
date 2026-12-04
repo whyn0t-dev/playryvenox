@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
-  Award, Building2, Crown, Flame, Gift, Loader2, Megaphone, ShoppingCart, SendHorizontal, Trophy, User, Volume2, VolumeX,
+  Award, Building2, Crown, Flame, Gift, Loader2, Megaphone, Radio, ShoppingCart, SendHorizontal, Trophy, User, Volume2, VolumeX,
 } from "lucide-react";
 import DailyBonus from "../components/DailyBonus";
 import { useAuth } from "../contexts/AuthContext";
@@ -10,13 +10,13 @@ import { api } from "../lib/api";
 import { IS_CRAZYGAMES, capabilities, happytime, onAdStateChange, showCrazyGamesLogin, showRewardedAd } from "../platform/platform";
 import useGameEngine from "./useGameEngine";
 import { AchievementsPanel, LeaderboardPanel, PrestigePanel, TransferPanel, UpgradesPanel } from "./Panels";
+import CampaignsPanel from "./CampaignsPanel";
 import CompanySkyline from "./CompanySkyline";
 import { stageFor } from "./stages";
 import { setSfxEnabled } from "./sfx";
 import { formatDuration, formatNumber, formatRate } from "./format";
 
-// Heavy screens (three.js) are only downloaded when opened.
-const BasePage = lazy(() => import("../pages/BasePage"));
+// The profile screen is only downloaded when opened.
 const ProfilePage = lazy(() => import("../pages/ProfilePage"));
 
 export default function GameScreen({ soundEnabled, toggleSound }) {
@@ -34,18 +34,15 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
   }, [soundEnabled]);
 
   const anyAffordable = (state?.upgrades || []).some((u) => displayUsers >= u.cost);
+  const campaignsReady = useCampaignsReady(state?.campaigns);
   const tabs = [
     { id: "upgrades", icon: ShoppingCart, label: t("tabs.upgrades"), dot: anyAffordable && tab !== "upgrades" },
+    { id: "campaigns", icon: Radio, label: t("tabs.campaigns"), dot: campaignsReady && tab !== "campaigns" },
     { id: "achievements", icon: Award, label: t("tabs.achievements") },
     { id: "prestige", icon: Crown, label: t("tabs.prestige"), dot: state?.prestige?.available_gain > 0 },
     { id: "leaderboard", icon: Trophy, label: t("tabs.leaderboard") },
     ...(user && !user.is_guest ? [{ id: "transfer", icon: SendHorizontal, label: t("tabs.transfer") }] : []),
-    ...(IS_CRAZYGAMES
-      ? [
-          { id: "base", icon: Building2, label: t("tabs.base") },
-          { id: "profile", icon: User, label: t("tabs.profile") },
-        ]
-      : []),
+    ...(IS_CRAZYGAMES ? [{ id: "profile", icon: User, label: t("tabs.profile") }] : []),
   ];
 
   if (loading && !state) {
@@ -67,7 +64,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
     );
   }
 
-  const fullWidthTab = tab === "base" || tab === "profile";
+  const fullWidthTab = tab === "profile";
 
   return (
     <div className="game-shell" data-testid="game-page">
@@ -120,13 +117,16 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
             {tab === "upgrades" && (
               <UpgradesPanel upgrades={state.upgrades} users={displayUsers} buying={engine.buying} onBuy={engine.buyUpgrade} growth={state.economy?.cost_growth} />
             )}
+            {tab === "campaigns" && <CampaignsPanel engine={engine} users={displayUsers} />}
             {tab === "achievements" && <AchievementsPanel refreshKey={achKey} />}
-            {tab === "prestige" && <PrestigePanel prestige={state.prestige} total={state.total_users_generated} onPrestige={engine.prestige} />}
+            {tab === "prestige" && (
+              <PrestigePanel prestige={state.prestige} total={state.total_users_generated} onPrestige={engine.prestige} runningCampaigns={state.campaigns?.running || 0} />
+            )}
             {tab === "leaderboard" && <LeaderboardPanel me={user} />}
             {tab === "transfer" && <TransferPanel users={displayUsers} onDone={engine.refresh} />}
             {fullWidthTab && (
               <Suspense fallback={<Loader2 className="mx-auto mt-8 h-6 w-6 animate-spin text-primary" />}>
-                {tab === "base" ? <BasePage embedded /> : <ProfilePage embedded />}
+                <ProfilePage embedded />
               </Suspense>
             )}
           </div>
@@ -136,6 +136,21 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
       {engine.welcomeBack && <WelcomeBack data={engine.welcomeBack} engine={engine} />}
     </div>
   );
+}
+
+/** True once at least one campaign is finished (ticks locally between syncs). */
+function useCampaignsReady(summary) {
+  const readyAt = summary?.next_ready_in != null ? (summary._at || 0) + summary.next_ready_in * 1000 : null;
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (readyAt == null) return undefined;
+    const wait = readyAt - Date.now();
+    if (wait <= 0) return undefined;
+    const id = setTimeout(() => setTick((n) => n + 1), wait + 50);
+    return () => clearTimeout(id);
+  }, [readyAt]);
+  if (!summary) return false;
+  return summary.ready > 0 || (readyAt != null && Date.now() >= readyAt);
 }
 
 function HudStat({ value, label, kind }) {

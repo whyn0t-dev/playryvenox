@@ -1,7 +1,7 @@
 import "@/App.css";
 import "@/i18n";
 
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from "react-router-dom";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { HelmetProvider } from "react-helmet-async";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
@@ -31,8 +31,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { useTranslation } from "react-i18next";
 
-// three.js (base) and the profile are downloaded only when opened.
-const BasePage = lazy(() => import("./pages/BasePage"));
+// The profile is downloaded only when opened.
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const PageLoader = () => (
   <div className="flex min-h-[50vh] items-center justify-center">
@@ -64,7 +63,8 @@ function WebApp({ soundEnabled, toggleSound }) {
           <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/legal-notice" element={<LegalNoticePage />} />
-          <Route path="/base" element={<ProtectedRoute><BasePage /></ProtectedRoute>} />
+          {/* the 3D base was replaced by campaigns (inside the game screen) */}
+          <Route path="/base" element={<Navigate to="/game" replace />} />
           <Route path="/game" element={<ProtectedRoute><GamePage soundEnabled={soundEnabled} toggleSound={toggleSound} /></ProtectedRoute>} />
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
         </Routes>

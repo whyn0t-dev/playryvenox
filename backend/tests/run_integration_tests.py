@@ -63,6 +63,8 @@ async def main():
     check("upgrade catalogue synced from economy.py (2 -> 17)", r[0][0] == 17, r)
     r = await sql("select is_nullable from information_schema.columns where table_name='users' and column_name='email'")
     check("email now nullable", r[0][0] == "YES")
+    r = await sql("select brand_xp, base_converted from player_stats where user_id=:u", u=OLD)
+    check("old base converted once into brand XP (1 wall -> 3 XP), idempotent", r[0][0] == 3 and r[0][1], r)
 
     transport = httpx.ASGITransport(app=server.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
@@ -172,17 +174,80 @@ async def main():
         st2 = (await c.get("/api/game/state", headers=nh)).json()
         check("offline gain capped at 8 h", abs(st2["offline_earned"] - st2["passive_income"] * 8 * 3600) / st2["offline_earned"] < 0.01, (st2["offline_earned"], st2["passive_income"]))
 
-        # base buildings feed production
-        pm0 = st2["passive_multiplier"]
-        r = await c.post("/api/base/build", headers=nh, json={"building_type": "generator", "x": 5, "y": 5})
-        st3 = (await c.get("/api/game/state", headers=nh)).json()
-        check("generator gives +5% passive", r.status_code == 200 and abs(st3["passive_multiplier"] - pm0 * 1.05) < 1e-6, (r.text[:100], pm0, st3["passive_multiplier"]))
-        check("next generator costs x1.25", abs(r.json()["next_cost"] - 250000) < 1, r.json().get("next_cost"))
-        r = await c.post("/api/base/build", headers=nh, json={"building_type": "storage", "x": 6, "y": 5})
-        st4 = (await c.get("/api/game/state", headers=nh)).json()
-        check("storage extends offline cap to 10 h", st4["offline_cap_hours"] == 10, st4["offline_cap_hours"])
         r = await c.get("/api/daily/status", headers=nh)
         check("daily bonus scales with production", r.json()["next_reward"] > 1000, r.json().get("next_reward"))
+
+        # ---- marketing campaigns
+        cs = (await c.get("/api/campaigns/state", headers=nh)).json()
+        social = next(x for x in cs["catalog"] if x["id"] == "social_post")
+        rate = cs["passive_income"] + cs["click_power"] * 2
+        check("campaigns: 1 slot at start, social post unlocked, priced on production",
+              cs["slots"] == 1 and social["unlocked"] and abs(social["cost"] - 60 * rate) / social["cost"] < 1e-3
+              and abs(social["reward"] - 150 * rate) / social["reward"] < 1e-3, (cs["slots"], social, rate))
+        r = await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "super_bowl"})
+        check("locked campaign refused", r.status_code == 400 and "locked" in r.text, r.text[:120])
+        r = await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "nope"})
+        check("unknown campaign refused", r.status_code == 400)
+        u0 = (await sql("select current_users from player_stats where user_id=:u", u=nid))[0][0]
+        r = await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "social_post"})
+        L = r.json()
+        u1 = (await sql("select current_users from player_stats where user_id=:u", u=nid))[0][0]
+        check("launch: cost paid once, timer 5 min", r.status_code == 200 and L["launched"]["seconds_left"] in (299, 300)
+              and abs((u0 - u1) - social["cost"]) / social["cost"] < 0.01, (r.text[:200], u0, u1, social["cost"]))
+        r = await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "social_post"})
+        check("no second campaign without a free slot", r.status_code == 400 and "slot" in r.text, r.text[:100])
+        r = await c.post("/api/campaigns/collect", headers=nh)
+        check("collect refused before the end", r.status_code == 400)
+        st = (await c.get("/api/game/state", headers=nh)).json()
+        check("game state shows the running campaign", st["campaigns"]["running"] == 1 and st["campaigns"]["ready"] == 0 and st["campaigns"]["next_ready_in"] > 0, st.get("campaigns"))
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_campaigns set ends_at=now()-interval '1 second' where user_id=:u"), {"u": nid})
+        st = (await c.get("/api/game/state", headers=nh)).json()
+        check("finished campaign flagged ready", st["campaigns"]["ready"] == 1, st.get("campaigns"))
+        before = (await sql("select current_users, total_users_generated from player_stats where user_id=:u", u=nid))[0]
+        rs = await asyncio.gather(*[c.post("/api/campaigns/collect", headers=nh) for _ in range(4)])
+        ok = [x for x in rs if x.status_code == 200]
+        after = (await sql("select current_users, total_users_generated, brand_xp, total_campaigns from player_stats where user_id=:u", u=nid))[0]
+        rew = ok[0].json()["reward"] if ok else 0
+        check("4 parallel collects -> reward credited exactly once", len(ok) == 1 and after[3] == 1 and after[2] == 1
+              and abs((after[1] - before[1]) - rew) / rew < 0.01, ([x.status_code for x in rs], before, after, rew))
+        check("first campaign achievement", any(a["id"] == "first_campaign" for a in ok[0].json()["achievements_unlocked"]) if ok else False)
+
+        # brand level: +2% click and /s per level, slots, offline hours
+        pm0 = st["passive_multiplier"]
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set brand_xp=29 where user_id=:u"), {"u": nid})
+        await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "social_post"})
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_campaigns set ends_at=now() where user_id=:u"), {"u": nid})
+        r = await c.post("/api/campaigns/collect", headers=nh)
+        col = r.json()
+        check("brand level up to 3 -> 2 slots", col.get("level_up") and col["new_level"] == 3 and col["slots"] == 2, r.text[:200])
+        st3 = (await c.get("/api/game/state", headers=nh)).json()
+        check("brand level 3 gives +6% /s and click", abs(st3["passive_multiplier"] - pm0 * 1.06) < 1e-6 and abs(st3["click_multiplier"] - pm0 * 1.06) < 1e-6, (pm0, st3["passive_multiplier"], st3["click_multiplier"]))
+        rs = await asyncio.gather(*[c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "social_post"}) for _ in range(5)])
+        n_ok = sum(1 for x in rs if x.status_code == 200)
+        slots_used = (await sql("select array_agg(slot order by slot) from player_campaigns where user_id=:u", u=nid))[0][0]
+        check("5 parallel launches with 2 slots -> exactly 2, distinct slots", n_ok == 2 and slots_used == [0, 1], ([x.status_code for x in rs], slots_used))
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set brand_xp=75 where user_id=:u"), {"u": nid})  # level 5
+            await conn.execute(text("update player_stats set click_multiplier=null where user_id=:u"), {"u": nid})
+        st4 = (await c.get("/api/game/state", headers=nh)).json()
+        check("brand level 5 extends offline cap to 9 h", st4["offline_cap_hours"] == 9, st4["offline_cap_hours"])
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set current_users=1, passive_income=0 where user_id=:u"), {"u": nid})
+            await conn.execute(text("delete from player_campaigns where user_id=:u"), {"u": nid})
+        r = await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "social_post"})
+        check("launch refused without enough users", r.status_code == 400 and "Not enough" in r.text, r.text[:100])
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set current_users=1e12, total_users_generated=4e9 where user_id=:u"), {"u": nid})
+        r = await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "super_bowl"})
+        check("super bowl unlocked at 1B lifetime", r.status_code == 200, r.text[:100])
+        r = await c.post("/api/game/prestige", headers=nh)
+        left = (await sql("select count(*) from player_campaigns where user_id=:u", u=nid))[0][0]
+        bx = (await sql("select brand_xp from player_stats where user_id=:u", u=nid))[0][0]
+        check("prestige cancels running campaigns, keeps brand XP", r.status_code == 200 and left == 0 and bx == 75, (r.status_code, left, bx))
+        await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "social_post"})  # left running for the delete test
 
         # ---- CrazyGames
         r = await c.post("/api/platform/crazygames", json={"cg_token": cg_token("cgUser1"), "guest_token": g["guest_token"]})
@@ -219,13 +284,6 @@ async def main():
         prof = (await c.get("/api/profile", headers=old)).json()
         check("profile rank computed", prof["rank"] == 1, prof.get("rank"))
 
-        # ---- base build (needs passive applied + lock)
-        async with engine.begin() as conn:
-            await conn.execute(text("update player_stats set current_users=3750, passive_income=0 where user_id=:u"), {"u": OLD})  # 2nd wall = 3000 x 1.25
-        rs = await asyncio.gather(*[c.post("/api/base/build", headers=old, json={"building_type": "wall", "x": 10 + i, "y": 10}) for i in range(4)])
-        ok = sum(1 for x in rs if x.status_code == 200)
-        check("4 parallel walls with funds for 1 -> exactly 1", ok == 1, [x.status_code for x in rs])
-
         # ---- transfers: guest cannot send
         g2 = (await c.post("/api/platform/guest", json={})).json()
         r = await c.post("/api/transfer/send", headers=H(g2["token"]), json={"recipient_username": "OldPlayer", "amount": 10})
@@ -241,7 +299,10 @@ async def main():
         r = await c.post("/api/platform/link-guest", headers=old, json={"guest_token": g4["guest_token"]})
         check("link-guest refused into an account with progress", r.status_code == 409, r.status_code)
 
-        # ---- delete account that has a base (was crashing before)
+        # ---- delete accounts (with a legacy base / running campaigns)
+        r = await c.delete("/api/profile", headers=nh)
+        left = (await sql("select count(*) from player_campaigns where user_id=:u", u=nid))[0][0]
+        check("delete account with a running campaign", r.status_code == 204 and left == 0, (r.status_code, left))
         r = await c.delete("/api/profile", headers=H(cg["token"]))
         check("delete CG account", r.status_code == 204, r.text)
         dependencies.supabase.auth.admin.delete_user = lambda uid: None

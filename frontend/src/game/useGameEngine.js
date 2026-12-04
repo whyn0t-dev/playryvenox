@@ -12,6 +12,17 @@ const POLL_MS = 30000; // full resync every 30 s (the counter is extrapolated in
 const TICK_MS = 100;
 const MAX_BATCH = 200;
 
+/** Same shape as the /game/state "campaigns" summary, from a /campaigns response. */
+function summarize(data) {
+  const waiting = data.running.filter((r) => !r.ready).map((r) => r.seconds_left);
+  return {
+    running: data.running.length,
+    ready: data.running.filter((r) => r.ready).length,
+    next_ready_in: waiting.length ? Math.min(...waiting) : null,
+    _at: Date.now(),
+  };
+}
+
 /**
  * Client side of the server-authoritative game loop.
  * - The server is the source of truth for every number.
@@ -68,7 +79,7 @@ export default function useGameEngine() {
   const fetchState = useCallback(async () => {
     try {
       const { data } = await api.get("/game/state");
-      setState(data);
+      setState(data.campaigns ? { ...data, campaigns: { ...data.campaigns, _at: Date.now() } } : data);
       setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
       setFrenzyFrom(data.frenzy);
       setError(null);
@@ -246,6 +257,56 @@ export default function useGameEngine() {
     }
   }, [settle, t, announceAchievements]);
 
+  /** Campaigns: launch spends users, collect credits them (server decides both). */
+  const launchCampaign = useCallback(
+    async (campaignId) => {
+      try {
+        await settle(); // the server must count our clicks before we spend
+        const { data } = await api.post("/campaigns/launch", { campaign_id: campaignId });
+        setBase(data.current_users);
+        setState((s) => (s ? { ...s, current_users: data.current_users, campaigns: summarize(data) } : s));
+        sfx.buy();
+        return data;
+      } catch (e) {
+        sfx.error();
+        toast.error(formatApiErrorDetail(e.response?.data?.detail) || t("campaigns.errors.launch"));
+        return null;
+      }
+    },
+    [settle, t]
+  );
+
+  const collectCampaigns = useCallback(async () => {
+    try {
+      await settle();
+      const { data } = await api.post("/campaigns/collect");
+      setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
+      setState((s) =>
+        s
+          ? {
+              ...s,
+              current_users: data.current_users,
+              click_power: data.click_power,
+              passive_income: data.passive_income,
+              campaigns: summarize(data),
+            }
+          : s
+      );
+      sfx.milestone();
+      toast.success(t("campaigns.collected", { amount: formatNumber(data.reward), xp: data.xp }));
+      if (data.level_up) {
+        toast.success(t("campaigns.levelUp", { level: data.new_level }));
+        happytime();
+        fetchState(); // multipliers and offline cap changed
+      }
+      announceAchievements(data.achievements_unlocked);
+      return data;
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail) || t("campaigns.errors.collect"));
+      return null;
+    }
+  }, [settle, fetchState, t, announceAchievements]);
+
   /** Apply a reward computed by the server (ad boost, daily bonus…). */
   const applyServerUsers = useCallback((current) => {
     if (typeof current === "number") setBase(current);
@@ -264,6 +325,8 @@ export default function useGameEngine() {
     buyUpgrade,
     prestige,
     claimViral,
+    launchCampaign,
+    collectCampaigns,
     refresh: fetchState,
     applyServerUsers,
   };

@@ -72,6 +72,28 @@ STATEMENTS = [
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS last_offline_gain DOUBLE PRECISION NOT NULL DEFAULT 0",
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS last_offline_at TIMESTAMPTZ",
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS offline_doubled BOOLEAN NOT NULL DEFAULT FALSE",
+    # --- 003: marketing campaigns (replace the 3D base) --------------------
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS brand_xp DOUBLE PRECISION NOT NULL DEFAULT 0",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS total_campaigns INTEGER NOT NULL DEFAULT 0",
+    """CREATE TABLE IF NOT EXISTS player_campaigns (
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        slot INTEGER NOT NULL,
+        campaign_id VARCHAR(50) NOT NULL,
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ends_at TIMESTAMPTZ NOT NULL,
+        cost DOUBLE PRECISION NOT NULL,
+        reward DOUBLE PRECISION NOT NULL,
+        xp INTEGER NOT NULL,
+        PRIMARY KEY (user_id, slot)
+    )""",
+    # Players who built a base get it converted once into brand XP
+    # (3 XP per building), so nobody loses what they spent on it.
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS base_converted BOOLEAN NOT NULL DEFAULT FALSE",
+    """UPDATE player_stats ps
+       SET brand_xp = ps.brand_xp + 3 * b.n, click_multiplier = NULL, base_converted = TRUE
+       FROM (SELECT user_id, COUNT(*) AS n FROM base_buildings
+             WHERE building_type <> 'core' GROUP BY user_id) b
+       WHERE b.user_id = ps.user_id AND NOT ps.base_converted""",
 ]
 # Existing players are moved to the new economy lazily: their cached
 # multipliers are NULL after this migration, which makes the next request

@@ -202,7 +202,7 @@ export function AchievementsPanel({ refreshKey }) {
 }
 
 /* ------------------------------------------------------------ prestige */
-export function PrestigePanel({ prestige, total, onPrestige }) {
+export function PrestigePanel({ prestige, total, onPrestige, runningCampaigns = 0 }) {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -229,6 +229,7 @@ export function PrestigePanel({ prestige, total, onPrestige }) {
         <div className="upgrade-card text-center">
           <p className="font-display text-lg font-bold">{t("prestige.available", { points: gain, mult: nextMult })}</p>
           <p className="mt-1 text-xs text-muted-foreground">{t("prestige.warning")}</p>
+          {runningCampaigns > 0 && <p className="mt-1 text-xs font-semibold text-signal-300">{t("prestige.campaignsWarning", { count: runningCampaigns })}</p>}
           <div className="mt-3 flex justify-center gap-2">
             {confirming ? (
               <>

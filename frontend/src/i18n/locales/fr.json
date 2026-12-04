@@ -665,57 +665,11 @@
             "lastUpdate": "Dernière mise à jour : à compléter selon la date de publication effective."
         }
     },
-    "basePage": {
-        "title": "🏗 Base",
-        "subtitle": "Construis et organise la base de ton empire en 3D.",
-        "rotation": "Rotation",
-        "loading": "Chargement de la base...",
-        "errorLoading": "Erreur lors du chargement de la base",
-        "stats": {
-            "users": "Utilisateurs",
-            "selected": "Sélection",
-            "cost": "Coût"
-        },
-        "selection": {
-            "title": "Sélection du bâtiment",
-            "description": "Choisis une structure, puis clique sur une case pour la placer.",
-            "currentSelection": "Sélection actuelle",
-            "rotationValue": "Rotation : {{value}}°"
-        },
-        "reset": {
-            "button": "Réinitialiser la base",
-            "loading": "Veuillez patienter...",
-            "confirm": "⚠️ Réinitialiser la base ? Les utilisateurs dépensés ne seront PAS remboursés."
-        },
-        "base3d": {
-            "title": "Base 3D",
-            "description": "Tourne avec la souris, zoome et dézoome, appuie sur R pour faire pivoter les aperçus.",
-            "current": "Actuel :"
-        },
-        "buildings": {
-            "generator": "Générateur",
-            "storage": "Stockage",
-            "wall": "Mur",
-            "defense_tower": "Tour de défense",
-            "helicopter": "Hélicoptère"
-        },
-        "messages": {
-            "failedToLoad": "Impossible de charger la base",
-            "errorLoading": "Erreur lors du chargement de la base",
-            "buildFailed": "La construction a échoué",
-            "buildError": "Erreur lors du placement de l'objet.",
-            "notEnoughUsers": "Achat insuffisant. L'objet n'a pas pu être placé.",
-            "cellOccupied": "Cette case est déjà occupée. L'objet n'a pas pu être placé.",
-            "resetFailed": "La réinitialisation a échoué",
-            "resetError": "Erreur lors de la réinitialisation"
-        }
-    },
     "tabs.upgrades": "Améliorations",
     "tabs.achievements": "Succès",
     "tabs.prestige": "Prestige",
     "tabs.leaderboard": "Classement",
     "tabs.transfer": "Transfert",
-    "tabs.base": "Base",
     "tabs.profile": "Profil",
     "common.cancel": "Annuler",
     "common.retry": "Réessayer",
@@ -789,8 +743,6 @@
     "achievements.items.loyal_week.desc": "Atteins une série de {{target}} jours",
     "achievements.items.regular.name": "Habitué",
     "achievements.items.regular.desc": "Réclame {{target}} bonus quotidiens",
-    "achievements.items.architect.name": "Architecte",
-    "achievements.items.architect.desc": "Construis {{target}} bâtiments dans ta base",
     "upgrades.items.landing_page.name": "Landing page",
     "upgrades.items.email_capture.name": "Capture d'emails",
     "upgrades.items.growth_copywriting.name": "Copywriting growth",
@@ -824,7 +776,7 @@
     "viral.frenzyActive": "Frénésie ×{{mult}} · {{seconds}} s",
     "welcome.title": "Bon retour !",
     "welcome.text": "Ton équipe a continué à faire grandir l'entreprise.",
-    "welcome.cap": "Gains hors-ligne limités à {{hours}} h. Construis des entrepôts dans ta base pour en garder plus.",
+    "welcome.cap": "Gains hors ligne limités à {{hours}} h. Monte ta notoriété avec les campagnes pour en garder plus.",
     "welcome.double": "Doubler avec une pub",
     "welcome.collect": "Récupérer",
     "welcome.doubled": "Gains doublés : +{{amount}}",
@@ -863,5 +815,39 @@
     "achievements.items.trendsetter.desc": "Attrape {{target}} moments viraux",
     "leaderboardPanel.empty": "Personne pour l'instant. Sois le premier fondateur du classement.",
     "guest.crazygamesShort": "Mode invité : connecte-toi pour sauvegarder et entrer au classement.",
-    "guest.webShort": "Mode invité : crée un compte pour garder ta progression."
+    "guest.webShort": "Mode invité : crée un compte pour garder ta progression.",
+    "tabs.campaigns": "Campagnes",
+    "campaigns.running": "Campagnes en cours",
+    "campaigns.slots": "{{used}}/{{total}} emplacement(s)",
+    "campaigns.freeSlot": "Emplacement libre : lance une campagne ci-dessous",
+    "campaigns.catalog": "Lancer une campagne",
+    "campaigns.hint": "Dépense des utilisateurs maintenant, récupère bien plus à la fin du chrono, même hors ligne. Les prix suivent ta production.",
+    "campaigns.launch": "Lancer",
+    "campaigns.ready": "Terminée !",
+    "campaigns.collect": "Récupérer +{{amount}}",
+    "campaigns.collected": "Campagnes terminées : +{{amount}} utilisateurs, +{{xp}} XP de notoriété",
+    "campaigns.levelUp": "Notoriété niveau {{level}} ! Tes bonus augmentent.",
+    "campaigns.unlockAt": "Débloquée à {{amount}} utilisateurs générés au total",
+    "campaigns.noSlot": "Tous tes emplacements sont occupés. Monte ta notoriété pour en débloquer d'autres.",
+    "campaigns.xp": "XP",
+    "campaigns.errors.launch": "Impossible de lancer la campagne",
+    "campaigns.errors.collect": "Impossible de récupérer les campagnes",
+    "campaigns.brand.title": "Notoriété niv. {{level}}",
+    "campaigns.brand.explain": "Chaque campagne terminée rapporte de l'XP. La notoriété est permanente (conservée au prestige).",
+    "campaigns.brand.max": "Niveau max",
+    "campaigns.brand.click": "+{{pct}} % par clic",
+    "campaigns.brand.passive": "+{{pct}} % /s",
+    "campaigns.brand.offline": "+{{hours}} h hors ligne",
+    "campaigns.brand.nextSlot": "Emplacement suivant au niv. {{level}}",
+    "campaigns.items.social_post.name": "Post sur les réseaux",
+    "campaigns.items.influencer_collab.name": "Collab influenceur",
+    "campaigns.items.tv_spot.name": "Spot TV",
+    "campaigns.items.super_bowl.name": "Pub au Super Bowl",
+    "prestige.campaignsWarning": "Attention : tes {{count}} campagne(s) en cours seront perdues.",
+    "achievements.items.first_campaign.name": "Première campagne",
+    "achievements.items.first_campaign.desc": "Termine {{target}} campagne marketing",
+    "achievements.items.ad_agency.name": "Agence de pub",
+    "achievements.items.ad_agency.desc": "Termine {{target}} campagnes marketing",
+    "achievements.items.household_name.name": "Marque culte",
+    "achievements.items.household_name.desc": "Atteins le niveau {{target}} de notoriété"
 }

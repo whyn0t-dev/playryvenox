@@ -10,7 +10,7 @@ Locking the player_stats row makes parallel requests run one after the other,
 which closes the "send 10 purchases at once" double-spend exploits.
 
 Numbers are defined in economy.py. Derived values that depend on other tables
-(prestige + base buildings) are cached on player_stats (click_multiplier,
+(prestige + brand level from campaigns) are cached on player_stats (click_multiplier,
 passive_multiplier, offline_cap_hours, synergy_pct) and refreshed whenever
 their inputs change, so a normal request touches a single row.
 """
@@ -23,15 +23,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from economy import (
     BASE_OFFLINE_HOURS,
-    BUILDING_BONUSES,
     MAX_OFFLINE_HOURS,
     PRESTIGE_BONUS_PER_POINT,
     PRESTIGE_MIN_TOTAL,
     UPGRADES,
     UPGRADES_BY_ID,
+    brand_bonuses,
+    brand_level,
     upgrade_output,
 )
-from models import BaseBuilding, PlayerAchievement, PlayerStats, PlayerUpgrade
+from models import PlayerAchievement, PlayerStats, PlayerUpgrade
 
 # Click token bucket: a human tops out around 12-15 clicks/s. Clients send
 # batches every ~2 s, so the bucket must absorb one batch.
@@ -91,27 +92,13 @@ def offline_cap_seconds(stats: PlayerStats) -> float:
 
 
 async def refresh_multipliers(db: AsyncSession, stats: PlayerStats) -> None:
-    """Recompute cached multipliers from prestige + base buildings. No commit."""
-    counts = dict(
-        (
-            await db.execute(
-                select(BaseBuilding.building_type, func.count())
-                .where(BaseBuilding.user_id == stats.user_id)
-                .group_by(BaseBuilding.building_type)
-            )
-        ).all()
-    )
-    click_bonus = passive_bonus = 0.0
-    offline = BASE_OFFLINE_HOURS
-    for btype, n in counts.items():
-        b = BUILDING_BONUSES.get(btype, {})
-        click_bonus += b.get("click", 0) * n
-        passive_bonus += b.get("passive", 0) * n
-        offline += b.get("offline_hours", 0) * n
+    """Recompute cached multipliers from prestige + brand level. No commit.
+    (Kept async so callers do not change if a bonus source needs a query.)"""
+    bonus = brand_bonuses(brand_level(stats.brand_xp or 0))
     p = prestige_multiplier(stats)
-    stats.click_multiplier = round(p * (1 + click_bonus), 6)
-    stats.passive_multiplier = round(p * (1 + passive_bonus), 6)
-    stats.offline_cap_hours = min(MAX_OFFLINE_HOURS, offline)
+    stats.click_multiplier = round(p * (1 + bonus["click"]), 6)
+    stats.passive_multiplier = round(p * (1 + bonus["passive"]), 6)
+    stats.offline_cap_hours = min(MAX_OFFLINE_HOURS, BASE_OFFLINE_HOURS + bonus["offline_hours"])
 
 
 # ------------------------------------------------------------ stats rows
@@ -249,7 +236,9 @@ ACHIEVEMENTS = [
     ("regular", "daily", "total_daily_claims", 30, 50_000),
     ("viral_hit", "events", "total_virals", 1, 1_000),
     ("trendsetter", "events", "total_virals", 50, 1_000_000),
-    ("architect", "base", "buildings", 10, 250_000),
+    ("first_campaign", "campaigns", "total_campaigns", 1, 100),
+    ("ad_agency", "campaigns", "total_campaigns", 100, 1_000_000),
+    ("household_name", "campaigns", "brand_level", 10, 1e8),
 ]
 ACHIEVEMENT_IDS = {a[0] for a in ACHIEVEMENTS}
 _CLICK_TARGETS = sorted(t for _, _, m, t, _ in ACHIEVEMENTS if m == "total_clicks")
@@ -275,13 +264,6 @@ async def achievement_metrics(db: AsyncSession, stats: PlayerStats) -> dict:
             ).where(PlayerUpgrade.user_id == stats.user_id)
         )
     ).one()
-    buildings = (
-        await db.execute(
-            select(func.count())
-            .select_from(BaseBuilding)
-            .where(BaseBuilding.user_id == stats.user_id, BaseBuilding.building_type != "core")
-        )
-    ).scalar() or 0
     return {
         "total_clicks": stats.total_clicks or 0,
         "total_users_generated": stats.total_users_generated or 0,
@@ -293,7 +275,8 @@ async def achievement_metrics(db: AsyncSession, stats: PlayerStats) -> dict:
         "daily_streak": stats.daily_streak or 0,
         "total_daily_claims": stats.total_daily_claims or 0,
         "total_virals": stats.total_virals or 0,
-        "buildings": int(buildings),
+        "total_campaigns": stats.total_campaigns or 0,
+        "brand_level": brand_level(stats.brand_xp or 0),
     }
 
 

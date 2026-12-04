@@ -631,57 +631,11 @@
             "lastUpdate": "Last update: to be completed according to the effective publication date."
         }
     },
-    "basePage": {
-        "title": "🏗 Base",
-        "subtitle": "Build and organize your empire base in 3D.",
-        "rotation": "Rotation",
-        "loading": "Loading base...",
-        "errorLoading": "Error loading base",
-        "stats": {
-            "users": "Users",
-            "selected": "Selected",
-            "cost": "Cost"
-        },
-        "selection": {
-            "title": "Building Selection",
-            "description": "Choose a structure, then click on a tile to place it.",
-            "currentSelection": "Current selection",
-            "rotationValue": "Rotation: {{value}}°"
-        },
-        "reset": {
-            "button": "Reset Base",
-            "loading": "Please wait...",
-            "confirm": "⚠️ Reset base? Users spent will NOT be refunded."
-        },
-        "base3d": {
-            "title": "Base 3D",
-            "description": "Rotate with the mouse, zoom in and out, press R to rotate previews.",
-            "current": "Current:"
-        },
-        "buildings": {
-            "generator": "Generator",
-            "storage": "Storage",
-            "wall": "Wall",
-            "defense_tower": "Defense Tower",
-            "helicopter": "Helicopter"
-        },
-        "messages": {
-            "failedToLoad": "Failed to load base",
-            "errorLoading": "Error loading base",
-            "buildFailed": "Build failed",
-            "buildError": "Error while placing the object.",
-            "notEnoughUsers": "Purchase failed. The object could not be placed.",
-            "cellOccupied": "This tile is already occupied. The object could not be placed.",
-            "resetFailed": "Reset failed",
-            "resetError": "Reset error"
-        }
-    },
     "tabs.upgrades": "Upgrades",
     "tabs.achievements": "Achievements",
     "tabs.prestige": "Prestige",
     "tabs.leaderboard": "Leaderboard",
     "tabs.transfer": "Transfer",
-    "tabs.base": "Base",
     "tabs.profile": "Profile",
     "common.cancel": "Cancel",
     "common.retry": "Retry",
@@ -755,8 +709,6 @@
     "achievements.items.loyal_week.desc": "Reach a {{target}}-day streak",
     "achievements.items.regular.name": "Regular",
     "achievements.items.regular.desc": "Claim {{target}} daily bonuses",
-    "achievements.items.architect.name": "Architect",
-    "achievements.items.architect.desc": "Build {{target}} buildings in your base",
     "upgrades.items.landing_page.name": "Landing Page",
     "upgrades.items.email_capture.name": "Email Capture",
     "upgrades.items.growth_copywriting.name": "Growth Copywriting",
@@ -790,7 +742,7 @@
     "viral.frenzyActive": "Frenzy ×{{mult}} · {{seconds}}s",
     "welcome.title": "Welcome back!",
     "welcome.text": "Your team kept growing the company.",
-    "welcome.cap": "Offline earnings are capped at {{hours}}h. Build storage in your base to keep more.",
+    "welcome.cap": "Offline earnings are capped at {{hours}}h. Grow your brand with campaigns to keep more.",
     "welcome.double": "Double it with an ad",
     "welcome.collect": "Collect",
     "welcome.doubled": "Earnings doubled: +{{amount}}",
@@ -829,5 +781,39 @@
     "achievements.items.trendsetter.desc": "Catch {{target}} viral moments",
     "leaderboardPanel.empty": "Nobody yet. Be the first founder on the board.",
     "guest.crazygamesShort": "Guest mode: log in to save and join the leaderboard.",
-    "guest.webShort": "Guest mode: create an account to keep your progress."
+    "guest.webShort": "Guest mode: create an account to keep your progress.",
+    "tabs.campaigns": "Campaigns",
+    "campaigns.running": "Running campaigns",
+    "campaigns.slots": "{{used}}/{{total}} slot(s)",
+    "campaigns.freeSlot": "Free slot: launch a campaign below",
+    "campaigns.catalog": "Launch a campaign",
+    "campaigns.hint": "Spend users now, collect a lot more when the timer ends, even offline. Prices follow your production.",
+    "campaigns.launch": "Launch",
+    "campaigns.ready": "Done!",
+    "campaigns.collect": "Collect +{{amount}}",
+    "campaigns.collected": "Campaigns done: +{{amount}} users, +{{xp}} brand XP",
+    "campaigns.levelUp": "Brand level {{level}}! Your bonuses grow.",
+    "campaigns.unlockAt": "Unlocks at {{amount}} total users generated",
+    "campaigns.noSlot": "All your slots are busy. Grow your brand to unlock more.",
+    "campaigns.xp": "XP",
+    "campaigns.errors.launch": "Could not launch the campaign",
+    "campaigns.errors.collect": "Could not collect the campaigns",
+    "campaigns.brand.title": "Brand lv. {{level}}",
+    "campaigns.brand.explain": "Every finished campaign gives XP. Your brand is permanent (kept through prestige).",
+    "campaigns.brand.max": "Max level",
+    "campaigns.brand.click": "+{{pct}}% per click",
+    "campaigns.brand.passive": "+{{pct}}% /s",
+    "campaigns.brand.offline": "+{{hours}}h offline",
+    "campaigns.brand.nextSlot": "Next slot at lv. {{level}}",
+    "campaigns.items.social_post.name": "Social media post",
+    "campaigns.items.influencer_collab.name": "Influencer collab",
+    "campaigns.items.tv_spot.name": "TV spot",
+    "campaigns.items.super_bowl.name": "Super Bowl ad",
+    "prestige.campaignsWarning": "Warning: your {{count}} running campaign(s) will be lost.",
+    "achievements.items.first_campaign.name": "First campaign",
+    "achievements.items.first_campaign.desc": "Finish {{target}} marketing campaign",
+    "achievements.items.ad_agency.name": "Ad agency",
+    "achievements.items.ad_agency.desc": "Finish {{target}} marketing campaigns",
+    "achievements.items.household_name.name": "Household name",
+    "achievements.items.household_name.desc": "Reach brand level {{target}}"
 }

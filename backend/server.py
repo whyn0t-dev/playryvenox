@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.cors import CORSMiddleware
 
-from base import base_router
+from campaigns import campaign_router, campaign_summary, cancel_all_campaigns
 from database import AsyncSessionLocal, Base, engine, get_db
 from dependencies import get_current_user, supabase
 from economy import (
@@ -66,6 +66,7 @@ from models import (
     BaseBuilding,
     BaseStats,
     PlayerAchievement,
+    PlayerCampaign,
     PlayerStats,
     PlayerUpgrade,
     Upgrade,
@@ -441,6 +442,7 @@ async def get_game_state(
     await db.commit()
 
     levels = await upgrade_levels(db, user.id)
+    campaigns = await campaign_summary(db, user.id)
     users = stats.current_users or 0
     return {
         **stats_payload(stats),
@@ -449,6 +451,7 @@ async def get_game_state(
         "offline_earned": round(offline_earned, 2),
         "welcome_back": welcome_back_payload(stats, offline_earned),
         "viral": viral_payload(stats),
+        "campaigns": campaigns,
         "achievements_unlocked": unlocked,
         "server_time": utc_now().isoformat(),
     }
@@ -585,9 +588,9 @@ async def get_prestige(user: User = Depends(get_current_user), db: AsyncSession 
 async def do_prestige(
     request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    """Reset current users and upgrades for permanent prestige points
-    (+10% click power and passive income each). Lifetime total — and therefore
-    leaderboard rank — is kept."""
+    """Reset current users, upgrades and running campaigns for permanent
+    prestige points (+10% click power and passive income each). Lifetime
+    total, brand level — and therefore leaderboard rank — are kept."""
     stats, _ = await lock_stats(db, user.id)
     gain = prestige_gain(stats)
     if gain < 1:
@@ -600,6 +603,7 @@ async def do_prestige(
     stats.total_prestiges = (stats.total_prestiges or 0) + 1
     stats.current_users = 0
     await reset_upgrades(db, user.id)
+    await cancel_all_campaigns(db, user.id)  # their rewards were sized on the old run
     await recalculate_player_stats(db, stats)
     await refresh_multipliers(db, stats)
     unlocked = await check_achievements(db, stats)
@@ -838,6 +842,7 @@ async def delete_profile(user: User = Depends(get_current_user), db: AsyncSessio
             (PlayerAchievement.__table__, PlayerAchievement.user_id == user.id),
             (BaseBuilding.__table__, BaseBuilding.user_id == user.id),
             (BaseStats.__table__, BaseStats.user_id == user.id),
+            (PlayerCampaign.__table__, PlayerCampaign.user_id == user.id),
             (PlayerUpgrade.__table__, PlayerUpgrade.user_id == user.id),
             (UserTransfer.__table__, (UserTransfer.sender_id == user.id) | (UserTransfer.recipient_id == user.id)),
             (PlayerStats.__table__, PlayerStats.user_id == user.id),
@@ -1123,7 +1128,7 @@ api_router.include_router(daily_router)
 api_router.include_router(transfer_router)
 api_router.include_router(ads_router)
 api_router.include_router(platform_router)
-api_router.include_router(base_router)
+api_router.include_router(campaign_router)
 app.include_router(api_router)
 
 

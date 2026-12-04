@@ -79,31 +79,62 @@ def upgrade_output(upgrade: dict, level: int) -> float:
     return upgrade["effect"] * level * milestone_multiplier(level) if level > 0 else 0.0
 
 
-# ---------------------------------------------------------------- base
-# Buildings now feed the main loop. Price of each extra building of a type
-# grows ×1.25 so bonuses cannot be stacked for free.
-BUILDING_BASE_COSTS = {
-    "core": 0,
-    "wall": 3_000,
-    "defense_tower": 15_000,
-    "helicopter": 150_000,
-    "generator": 200_000,
-    "storage": 500_000,
-}
-BUILDING_COST_GROWTH = 1.25
-BUILDING_BONUSES = {
-    "generator": {"passive": 0.05},
-    "helicopter": {"click": 0.05},
-    "defense_tower": {"passive": 0.02, "click": 0.02},
-    "storage": {"offline_hours": 2},
-    "wall": {},
-}
+# ---------------------------------------------------------------- campaigns
+# Marketing campaigns replace the old 3D base. The player spends users to
+# launch a timed campaign; when it ends they collect a bigger reward plus
+# "brand" XP. Cost and reward are expressed in seconds of the player's
+# production when the campaign is launched (production = passive income +
+# CAMPAIGN_CLICK_RATE clicks per second), so campaigns stay relevant at every
+# stage. Net gain is ~0.3 s of production per second of campaign, per slot.
+CAMPAIGN_CLICK_RATE = 2.0
+CAMPAIGN_MIN_RATE = 1.0
+CAMPAIGNS = [
+    {"id": "social_post", "duration": 5 * 60, "cost_seconds": 60, "reward_seconds": 150, "xp": 1, "unlock_total": 0},
+    {"id": "influencer_collab", "duration": 30 * 60, "cost_seconds": 300, "reward_seconds": 840, "xp": 5, "unlock_total": 100_000},
+    {"id": "tv_spot", "duration": 2 * 3600, "cost_seconds": 1_200, "reward_seconds": 3_360, "xp": 18, "unlock_total": 10_000_000},
+    {"id": "super_bowl", "duration": 8 * 3600, "cost_seconds": 3_600, "reward_seconds": 12_240, "xp": 60, "unlock_total": 1_000_000_000},
+]
+CAMPAIGNS_BY_ID = {c["id"]: c for c in CAMPAIGNS}
+
+# Brand level: permanent (kept through prestige), it replaces the bonuses the
+# base buildings used to give. Cumulative XP for level n = 5 * n * (n + 1) / 2.
+BRAND_MAX_LEVEL = 50
+BRAND_CLICK_BONUS_PER_LEVEL = 0.02
+BRAND_PASSIVE_BONUS_PER_LEVEL = 0.02
+BRAND_OFFLINE_HOURS_EVERY = 5  # +1 h of offline earnings every 5 levels
+BRAND_SLOT_LEVELS = (0, 3, 8)  # campaign slots unlocked at these levels
+
 BASE_OFFLINE_HOURS = 8
 MAX_OFFLINE_HOURS = 24
 
 
-def building_cost(building_type: str, owned_of_type: int) -> float:
-    return round(BUILDING_BASE_COSTS[building_type] * BUILDING_COST_GROWTH ** owned_of_type, 2)
+def brand_xp_for_level(level: int) -> int:
+    return 5 * level * (level + 1) // 2
+
+
+def brand_level(xp: float) -> int:
+    level = 0
+    while level < BRAND_MAX_LEVEL and xp >= brand_xp_for_level(level + 1):
+        level += 1
+    return level
+
+
+def brand_bonuses(level: int) -> dict:
+    return {
+        "click": round(level * BRAND_CLICK_BONUS_PER_LEVEL, 6),
+        "passive": round(level * BRAND_PASSIVE_BONUS_PER_LEVEL, 6),
+        "offline_hours": level // BRAND_OFFLINE_HOURS_EVERY,
+        "slots": sum(1 for lv in BRAND_SLOT_LEVELS if level >= lv),
+    }
+
+
+def campaign_rate(effective_passive: float, effective_click: float) -> float:
+    return max(CAMPAIGN_MIN_RATE, effective_passive + effective_click * CAMPAIGN_CLICK_RATE)
+
+
+def campaign_price(campaign: dict, rate: float) -> tuple[float, float]:
+    """(cost, reward) in users for a campaign launched at this production rate."""
+    return round(campaign["cost_seconds"] * rate, 2), round(campaign["reward_seconds"] * rate, 2)
 
 
 # ---------------------------------------------------------------- daily
