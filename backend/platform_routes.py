@@ -160,8 +160,9 @@ async def crazygames_session(
             await db.commit()
             await db.refresh(user)
             return session_response(user)
-        except IntegrityError:
+        except IntegrityError as e:
             await db.rollback()
+            logger.warning("CrazyGames login conflict: %s", getattr(e, "orig", e))
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Please retry")
 
 
