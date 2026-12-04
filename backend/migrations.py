@@ -105,6 +105,8 @@ STATEMENTS = [
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS viral_bonus DOUBLE PRECISION NOT NULL DEFAULT 0",
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS frenzy_bonus DOUBLE PRECISION NOT NULL DEFAULT 0",
     "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS daily_bonus DOUBLE PRECISION NOT NULL DEFAULT 0",
+    # --- 005: world expansion ----------------------------------------------
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS regions_open INTEGER NOT NULL DEFAULT 0",
 ]
 # Existing players are moved to the new economy lazily: their cached
 # multipliers are NULL after this migration, which makes the next request

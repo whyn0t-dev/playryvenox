@@ -343,6 +343,30 @@ export default function useGameEngine() {
     [settle, t, announceAchievements]
   );
 
+  /** World expansion: open the next region (permanent bonus). */
+  const openRegion = useCallback(
+    async (regionId) => {
+      try {
+        await settle();
+        const { data } = await api.post("/expansion/open");
+        setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
+        setState((s) =>
+          s ? { ...s, current_users: data.current_users, click_power: data.click_power, passive_income: data.passive_income } : s
+        );
+        sfx.milestone();
+        toast.success(t("expansion.openedToast", { name: t(`expansion.regions.${data.opened || regionId}`) }));
+        happytime();
+        announceAchievements(data.achievements_unlocked);
+        return data;
+      } catch (e) {
+        sfx.error();
+        toast.error(formatApiErrorDetail(e.response?.data?.detail) || t("expansion.errors.open"));
+        return null;
+      }
+    },
+    [settle, t, announceAchievements]
+  );
+
   /** Apply a reward computed by the server (ad boost, daily bonus…). */
   const applyServerUsers = useCallback((current) => {
     if (typeof current === "number") setBase(current);
@@ -364,6 +388,7 @@ export default function useGameEngine() {
     launchCampaign,
     collectCampaigns,
     buyAcquisition,
+    openRegion,
     refresh: fetchState,
     applyServerUsers,
   };

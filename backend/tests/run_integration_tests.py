@@ -305,6 +305,34 @@ async def main():
         left = (await sql("select count(*) from player_acquisitions where user_id=:u", u=aid))[0][0]
         check("delete account with acquisitions", r.status_code == 204 and left == 0, (r.status_code, left))
 
+        # ---- world expansion (permanent)
+        ex = (await c.post("/api/platform/guest", json={})).json(); eh = H(ex["token"]); eid = ex["user"]["id"]
+        await c.get("/api/game/state", headers=eh)
+        es = (await c.get("/api/expansion/state", headers=eh)).json()
+        check("expansion: 7 regions, first is next, none open", len(es["regions"]) == 7 and es["regions"][0]["state"] == "next" and es["regions_open"] == 0, es)
+        r = await c.post("/api/expansion/open", headers=eh)
+        check("region locked below lifetime threshold", r.status_code == 400 and "locked" in r.text, r.text[:100])
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set current_users=1.5e7, total_users_generated=2e7 where user_id=:u"), {"u": eid})
+        rs = await asyncio.gather(*[c.post("/api/expansion/open", headers=eh) for _ in range(5)])
+        row = (await sql("select regions_open, current_users from player_stats where user_id=:u", u=eid))[0]
+        check("5 parallel opens with funds for 1 -> exactly 1", sum(1 for x in rs if x.status_code == 200) == 1 and row[0] == 1 and 0 <= row[1] < 1.5e7, ([x.status_code for x in rs], row))
+        st = (await c.get("/api/game/state", headers=eh)).json()
+        check("north america: +10% click and /s", abs(st["click_multiplier"] - 1.1) < 1e-6 and abs(st["passive_multiplier"] - 1.1) < 1e-6, (st["click_multiplier"], st["passive_multiplier"]))
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set current_users=1e15, total_users_generated=1e14 where user_id=:u"), {"u": eid})
+        for _ in range(6):
+            await c.post("/api/expansion/open", headers=eh)
+        r = await c.post("/api/expansion/open", headers=eh)
+        es = (await c.get("/api/expansion/state", headers=eh)).json()
+        check("all regions open, then refused", es["regions_open"] == 7 and r.status_code == 400 and abs(es["total_bonus"] - 1.9) < 1e-6, (es["regions_open"], r.status_code, es["total_bonus"]))
+        r = await c.post("/api/game/prestige", headers=eh)
+        st = (await c.get("/api/game/state", headers=eh)).json()
+        check("expansion kept through prestige", r.status_code == 200 and abs(st["click_multiplier"] - st["prestige"]["multiplier"] * 2.9) < 0.01,
+              (r.status_code, st["click_multiplier"], st["prestige"]["multiplier"]))
+        ach = (await c.get("/api/achievements", headers=eh)).json()["achievements"]
+        check("world domination achievement", any(a["id"] == "world_domination" and a["unlocked"] for a in ach))
+
         # ---- CrazyGames
         r = await c.post("/api/platform/crazygames", json={"cg_token": cg_token("cgUser1"), "guest_token": g["guest_token"]})
         cg = r.json()

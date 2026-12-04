@@ -32,6 +32,8 @@ from economy import (
     acquisition_bonuses,
     brand_bonuses,
     brand_level,
+    expansion_bonus,
+    REGIONS,
     upgrade_output,
 )
 from models import PlayerAcquisition, PlayerAchievement, PlayerStats, PlayerUpgrade
@@ -103,14 +105,15 @@ async def acquisition_levels(db: AsyncSession, user_id) -> dict[str, int]:
 
 
 async def refresh_multipliers(db: AsyncSession, stats: PlayerStats) -> None:
-    """Recompute cached multipliers from prestige, brand level (campaigns) and
-    acquired startups. No commit. Call it whenever one of those changes."""
+    """Recompute cached multipliers from prestige, brand level (campaigns),
+    acquired startups and world expansion. No commit. Call it whenever one of those changes."""
     await db.flush()
     brand = brand_bonuses(brand_level(stats.brand_xp or 0))
     acq = acquisition_bonuses(await acquisition_levels(db, stats.user_id))
+    world = expansion_bonus(stats.regions_open or 0)
     p = prestige_multiplier(stats)
-    stats.click_multiplier = round(p * (1 + brand["click"] + acq["click"]), 6)
-    stats.passive_multiplier = round(p * (1 + brand["passive"] + acq["passive"]), 6)
+    stats.click_multiplier = round(p * (1 + brand["click"] + acq["click"] + world), 6)
+    stats.passive_multiplier = round(p * (1 + brand["passive"] + acq["passive"] + world), 6)
     stats.offline_cap_hours = min(MAX_OFFLINE_HOURS, BASE_OFFLINE_HOURS + brand["offline_hours"] + acq["offline_hours"])
     stats.campaign_bonus = acq["campaign"]
     stats.viral_bonus = acq["viral"]
@@ -259,6 +262,8 @@ ACHIEVEMENTS = [
     ("first_acquisition", "acquisitions", "acquisitions_owned", 1, 10_000),
     ("serial_acquirer", "acquisitions", "acquisitions_owned", 5, 5e7),
     ("full_integration", "acquisitions", "acquisitions_maxed", 1, 1e9),
+    ("going_global", "expansion", "regions_open", 1, 1e6),
+    ("world_domination", "expansion", "regions_open", len(REGIONS), 1e13),
 ]
 ACHIEVEMENT_IDS = {a[0] for a in ACHIEVEMENTS}
 _CLICK_TARGETS = sorted(t for _, _, m, t, _ in ACHIEVEMENTS if m == "total_clicks")
@@ -298,6 +303,7 @@ async def achievement_metrics(db: AsyncSession, stats: PlayerStats) -> dict:
         "total_virals": stats.total_virals or 0,
         "total_campaigns": stats.total_campaigns or 0,
         "brand_level": brand_level(stats.brand_xp or 0),
+        "regions_open": stats.regions_open or 0,
         "acquisitions_owned": sum(1 for lv in acq.values() if lv > 0),
         "acquisitions_maxed": sum(
             1 for sid, lv in acq.items() if sid in ACQUISITIONS_BY_ID and lv >= ACQUISITIONS_BY_ID[sid]["max_level"]

@@ -184,6 +184,27 @@ def acquisition_bonuses(levels: dict[str, int]) -> dict:
     return {k: round(v, 6) if isinstance(v, float) else v for k, v in out.items()}
 
 
+# ---------------------------------------------------------------- expansion
+# World expansion: open new regions one after the other (HQ in Europe).
+# Each region is PERMANENT (kept through prestige) and adds a bonus to both
+# click power and income. Prices are absolute and grow x10 per region, gated
+# by lifetime users so the path spans many prestige runs.
+REGIONS = [
+    {"id": "north_america", "bonus": 0.10, "cost": 1e7, "unlock_total": 2e7},
+    {"id": "latin_america", "bonus": 0.15, "cost": 1e8, "unlock_total": 2e8},
+    {"id": "africa", "bonus": 0.20, "cost": 1e9, "unlock_total": 2e9},
+    {"id": "middle_east", "bonus": 0.25, "cost": 1e10, "unlock_total": 2e10},
+    {"id": "south_asia", "bonus": 0.30, "cost": 1e11, "unlock_total": 2e11},
+    {"id": "east_asia", "bonus": 0.40, "cost": 1e12, "unlock_total": 2e12},
+    {"id": "oceania", "bonus": 0.50, "cost": 1e13, "unlock_total": 2e13},
+]
+HQ_REGION = "europe"
+
+
+def expansion_bonus(regions_open: int) -> float:
+    return round(sum(r["bonus"] for r in REGIONS[: max(0, regions_open)]), 6)
+
+
 # ---------------------------------------------------------------- daily
 DAILY_STREAK_MULTIPLIERS = {1: 1.0, 2: 1.5, 3: 2.0, 4: 3.0, 5: 4.0, 6: 5.0, 7: 10.0}
 DAILY_BASE_REWARD = 100

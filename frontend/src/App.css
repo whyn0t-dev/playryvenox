@@ -416,6 +416,13 @@
     scrollbar-width: none;
 }
 .game-tabs::-webkit-scrollbar { display: none; }
+/* many tabs: icons only + tighter on phones, wrap on two rows on larger screens */
+@media (max-width: 639px) {
+    .game-tabs .game-tab { padding: 0.5rem 0.55rem; }
+}
+@media (min-width: 640px) {
+    .game-tabs { flex-wrap: wrap; overflow-x: visible; }
+}
 .game-tab {
     position: relative;
     display: inline-flex;
@@ -556,3 +563,41 @@
 
 /* Pages embedded as tabs inside the CrazyGames build */
 .game-panel-content .min-h-screen { min-height: 0 !important; }
+
+/* =============================================================
+   WORLD EXPANSION MAP
+   ============================================================= */
+.expansion-map {
+    border: 1px solid hsl(var(--border));
+    border-radius: 0.75rem;
+    background: radial-gradient(ellipse at 50% 40%, hsl(244 50% 20%), hsl(244 53% 13%));
+    overflow: hidden;
+}
+.expansion-map svg { display: block; width: 100%; height: auto; }
+.expansion-map__land { fill: hsl(243 36% 28%); stroke: hsl(243 36% 34%); stroke-width: 2; stroke-linejoin: round; }
+.expansion-map__route { stroke-width: 3; stroke-linecap: round; }
+.expansion-map__route--open { stroke: hsl(var(--primary)); }
+.expansion-map__route--next { stroke: #FF6E9A; stroke-dasharray: 8 8; }
+.expansion-map__route--later { stroke: hsl(250 100% 97% / 0.15); stroke-dasharray: 4 10; }
+.expansion-pin__dot { stroke: hsl(244 53% 13%); stroke-width: 3; }
+.expansion-pin--hq .expansion-pin__dot,
+.expansion-pin--open .expansion-pin__dot { fill: hsl(var(--primary)); }
+.expansion-pin--next .expansion-pin__dot { fill: #FF6E9A; }
+.expansion-pin--later .expansion-pin__dot { fill: hsl(243 30% 45%); }
+.expansion-pin__label {
+    font-size: 20px;
+    font-weight: 700;
+    fill: hsl(var(--foreground));
+    paint-order: stroke;
+    stroke: hsl(244 53% 13%);
+    stroke-width: 5px;
+}
+.expansion-pin--later .expansion-pin__label { fill: hsl(var(--muted-foreground)); }
+.expansion-pin__pulse { fill: #FF6E9A; opacity: 0.35; transform-box: fill-box; transform-origin: center; animation: expansion-pulse 1.6s ease-out infinite; }
+@keyframes expansion-pulse {
+    from { transform: scale(0.5); opacity: 0.5; }
+    to { transform: scale(1.4); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .expansion-pin__pulse { animation: none; }
+}

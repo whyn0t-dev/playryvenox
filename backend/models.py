@@ -114,6 +114,9 @@ class PlayerStats(Base):
     frenzy_bonus = Column(Float, nullable=False, default=0)
     daily_bonus = Column(Float, nullable=False, default=0)
 
+    # World expansion: number of regions opened (permanent, kept on prestige)
+    regions_open = Column(Integer, nullable=False, default=0)
+
     user = relationship("User", back_populates="player_stats")
 
 

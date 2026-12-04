@@ -22,6 +22,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from acquisitions import acquisition_router
 from campaigns import campaign_router, campaign_summary, cancel_all_campaigns
+from expansion import expansion_router
 from database import AsyncSessionLocal, Base, engine, get_db
 from dependencies import get_current_user, supabase
 from economy import (
@@ -1137,6 +1138,7 @@ api_router.include_router(ads_router)
 api_router.include_router(platform_router)
 api_router.include_router(campaign_router)
 api_router.include_router(acquisition_router)
+api_router.include_router(expansion_router)
 app.include_router(api_router)
 
 
