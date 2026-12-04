@@ -69,6 +69,41 @@ for (const f of walk(out)) {
   }
 }
 
+// ---- fewer files: the CrazyGames uploader is happier with a flat, small set.
+// Fonts are inlined in the CSS (no static/media/ folder to forget), and the
+// web-app icons / manifest (useless inside the CrazyGames iframe) are dropped.
+const cssDir = path.join(out, "static", "css");
+const inlined = new Set();
+for (const f of fs.existsSync(cssDir) ? fs.readdirSync(cssDir) : []) {
+  if (!f.endsWith(".css")) continue;
+  const cssPath = path.join(cssDir, f);
+  const css = fs.readFileSync(cssPath, "utf8").replace(/url\(([^)]*?media\/([^)"']+\.woff2))\)/g, (m, ref, name) => {
+    const fontPath = path.join(out, "static", "media", name);
+    if (!fs.existsSync(fontPath)) return m;
+    inlined.add(fontPath);
+    return `url(data:font/woff2;base64,${fs.readFileSync(fontPath).toString("base64")})`;
+  });
+  fs.writeFileSync(cssPath, css);
+}
+inlined.forEach((f) => fs.unlinkSync(f));
+const mediaDir = path.join(out, "static", "media");
+if (fs.existsSync(mediaDir) && fs.readdirSync(mediaDir).length === 0) fs.rmdirSync(mediaDir);
+
+const PORTAL_SKIP = ["manifest.json", "logo-192.png", "logo-512.png", "logo-ryvenox.png", "logo-ryvenox.svg", "apple-touch-icon.png"];
+let cgHtml = fs.readFileSync(indexPath, "utf8")
+  .replace(/<link[^>]+rel="manifest"[^>]*>/g, "")
+  .replace(/<link[^>]+rel="apple-touch-icon"[^>]*>/g, "")
+  .replace(/<link[^>]+logo-ryvenox\.svg[^>]*>/g, "");
+fs.writeFileSync(indexPath, cgHtml);
+PORTAL_SKIP.forEach((name) => {
+  const f = path.join(out, name);
+  if (fs.existsSync(f)) fs.unlinkSync(f);
+});
+if (/manifest\.json|logo-ryvenox\.svg|apple-touch-icon|static\/media\//.test(cgHtml)) {
+  throw new Error("index.html still references a file removed from the CrazyGames build");
+}
+console.log(`› ${inlined.size} font(s) inlined, web-app icons removed`);
+
 // ---- size report (portals care about the initial download)
 const files = walk(out);
 const total = files.reduce((s, f) => s + fs.statSync(f).size, 0);
