@@ -950,5 +950,9 @@
     "common.slowServer": "Démarrage du serveur de jeu, ça peut prendre quelques secondes…",
     "onboarding.tapHint": "Touche pour gagner tes premiers utilisateurs !",
     "onboarding.upgradesTitle": "Dépense tes utilisateurs en améliorations",
-    "onboarding.upgradesText": "Landing page = plus d'utilisateurs par clic. Stagiaire = des utilisateurs chaque seconde, même quand tu es absent."
+    "onboarding.upgradesText": "Landing page = plus d'utilisateurs par clic. Stagiaire = des utilisateurs chaque seconde, même quand tu es absent.",
+    "legal.notice": "En jouant, tu acceptes nos",
+    "legal.terms": "Conditions d'utilisation",
+    "legal.privacy": "Politique de confidentialité",
+    "legal.ok": "OK"
 }

@@ -165,6 +165,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
       </div>
 
       {engine.welcomeBack && <WelcomeBack data={engine.welcomeBack} engine={engine} />}
+      {IS_CRAZYGAMES && <LegalNotice />}
     </div>
   );
 }
@@ -245,6 +246,53 @@ function useCampaignsReady(summary) {
   }, [readyAt]);
   if (!summary) return false;
   return summary.ready > 0 || (readyAt != null && Date.now() >= readyAt);
+}
+
+/* ------------------------------------------------------------ legal notice */
+const LEGAL_BASE = "https://playryvenox.com";
+const LEGAL_KEY = "ryv_legal_seen";
+
+/** Terms & privacy links (CrazyGames build: the site footer is not shown). */
+function LegalLinks() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <a href={`${LEGAL_BASE}/terms`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">{t("legal.terms")}</a>
+      {" · "}
+      <a href={`${LEGAL_BASE}/privacy-policy`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">{t("legal.privacy")}</a>
+    </>
+  );
+}
+
+/** Shown once to new players, then the links stay at the bottom of the screen. */
+function LegalNotice() {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(() => {
+    try {
+      return !window.localStorage.getItem(LEGAL_KEY);
+    } catch (_) {
+      return true;
+    }
+  });
+  const close = () => {
+    setOpen(false);
+    try {
+      window.localStorage.setItem(LEGAL_KEY, "1");
+    } catch (_) {}
+  };
+  if (!open) {
+    return (
+      <div className="legal-links" data-testid="legal-links">
+        <LegalLinks />
+      </div>
+    );
+  }
+  return (
+    <div className="legal-notice" role="note" data-testid="legal-notice">
+      <span>{t("legal.notice")} <LegalLinks /></span>
+      <button className="game-btn game-btn--ghost h-8 px-3 text-xs" onClick={close}>{t("legal.ok")}</button>
+    </div>
+  );
 }
 
 /** EN/FR switch inside the game (the CrazyGames build has no site navbar). */

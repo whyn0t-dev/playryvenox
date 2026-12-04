@@ -916,5 +916,9 @@
     "common.slowServer": "Starting the game server, this can take a few seconds…",
     "onboarding.tapHint": "Tap to get your first users!",
     "onboarding.upgradesTitle": "Spend your users on upgrades",
-    "onboarding.upgradesText": "Landing page = more users per tap. Intern = users every second, even when you're away."
+    "onboarding.upgradesText": "Landing page = more users per tap. Intern = users every second, even when you're away.",
+    "legal.notice": "By playing, you agree to our",
+    "legal.terms": "Terms",
+    "legal.privacy": "Privacy Policy",
+    "legal.ok": "OK"
 }
