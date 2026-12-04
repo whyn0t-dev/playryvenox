@@ -64,7 +64,7 @@ const walk = (dir) =>
   );
 for (const f of walk(out)) {
   const base = path.basename(f);
-  if (base === "ads.txt" || base === ".DS_Store" || f.endsWith(".map") || base === "asset-manifest.json") {
+  if (base === "ads.txt" || base === ".htaccess" || base === "og-cover-ryvenox.png" || base === ".DS_Store" || f.endsWith(".map") || base === "asset-manifest.json") {
     fs.unlinkSync(f);
   }
 }
