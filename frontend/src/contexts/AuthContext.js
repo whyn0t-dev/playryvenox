@@ -40,9 +40,20 @@ export function AuthProvider({ children }) {
   const startPlatformSession = useCallback(async () => {
     const guestToken = await getGuestToken();
     const cgToken = IS_CRAZYGAMES ? await getCrazyGamesUserToken() : null;
-    const { data } = cgToken
-      ? await axios.post(`${API_ROOT}/platform/crazygames`, { cg_token: cgToken, guest_token: guestToken || null })
-      : await axios.post(`${API_ROOT}/platform/guest`, { guest_token: guestToken || null });
+    let data;
+    if (cgToken) {
+      try {
+        ({ data } = await axios.post(`${API_ROOT}/platform/crazygames`, { cg_token: cgToken, guest_token: guestToken || null }));
+      } catch (err) {
+        // CrazyGames account refused by the server (e.g. misconfigured game id):
+        // never block the player, fall back to a guest session.
+        if (err.response?.status !== 401) throw err;
+        console.warn("[auth] CrazyGames login refused, playing as guest");
+      }
+    }
+    if (!data) {
+      ({ data } = await axios.post(`${API_ROOT}/platform/guest`, { guest_token: guestToken || null }));
+    }
     if (data.guest_token) await setGuestToken(data.guest_token);
     if (!data.user.is_guest && guestToken) await setGuestToken(null); // guest was linked
     session.current = { kind: "session", token: data.token, expiresAt: Date.now() + (data.expires_in - 60) * 1000 };
