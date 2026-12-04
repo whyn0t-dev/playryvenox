@@ -12,9 +12,8 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Helmet } from "react-helmet-async";
-import { supabase } from "../lib/supabase";
-import { API_URL } from "../lib/utils";
 import Base3D from "../components/Base3D";
+import { getAccessToken, API_ROOT } from '../lib/api';
 
 export default function BasePage() {
     const { t } = useTranslation();
@@ -96,13 +95,9 @@ export default function BasePage() {
 
             setError("");
 
-            const {
-                data: { session },
-            } = await supabase.auth.getSession();
+            const token = await getAccessToken();
 
-            const token = session?.access_token;
-
-            const res = await fetch(`${API_URL}/api/base/state`, {
+            const res = await fetch(`${API_ROOT}/base/state`, {
                 headers: {
                     Authorization: `Bearer ${token}`,
                 },
@@ -194,51 +189,11 @@ export default function BasePage() {
     }, []);
 
     useEffect(() => {
-        const channel = supabase
-            .channel("base-realtime")
-            .on(
-                "postgres_changes",
-                {
-                    event: "*",
-                    schema: "public",
-                    table: "base_buildings",
-                },
-                (payload) => {
-                    console.log("base_buildings changed:", payload);
-                    scheduleSafeRefetch();
-                }
-            )
-            .on(
-                "postgres_changes",
-                {
-                    event: "*",
-                    schema: "public",
-                    table: "player_stats",
-                },
-                (payload) => {
-                    console.log("player_stats changed:", payload);
-                    scheduleSafeRefetch();
-                }
-            )
-            .on(
-                "postgres_changes",
-                {
-                    event: "*",
-                    schema: "public",
-                    table: "base_stats",
-                },
-                (payload) => {
-                    console.log("base_stats changed:", payload);
-                    scheduleSafeRefetch();
-                }
-            )
-            .subscribe((status) => {
-                console.log("Base realtime status:", status);
-            });
-
-        return () => {
-            supabase.removeChannel(channel);
-        };
+        // Periodic refresh (was: Supabase realtime on whole tables, which fired
+        // for every click of every player in the game).
+        const id = setInterval(() => scheduleSafeRefetch(), 15000);
+        return () => clearInterval(id);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const build = async (type, x, y) => {
@@ -252,13 +207,9 @@ export default function BasePage() {
 
             applyOptimisticBuild({ type, x, y, rotation });
 
-            const {
-                data: { session },
-            } = await supabase.auth.getSession();
+            const token = await getAccessToken();
 
-            const token = session?.access_token;
-
-            const res = await fetch(`${API_URL}/api/base/build`, {
+            const res = await fetch(`${API_ROOT}/base/build`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -332,13 +283,9 @@ export default function BasePage() {
                 };
             });
 
-            const {
-                data: { session },
-            } = await supabase.auth.getSession();
+            const token = await getAccessToken();
 
-            const token = session?.access_token;
-
-            const res = await fetch(`${API_URL}/api/base/reset`, {
+            const res = await fetch(`${API_ROOT}/base/reset`, {
                 method: "POST",
                 headers: {
                     Authorization: `Bearer ${token}`,

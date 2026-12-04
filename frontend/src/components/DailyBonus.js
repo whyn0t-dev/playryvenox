@@ -4,9 +4,10 @@ import { toast } from 'sonner';
 import { Gift, Clock, Flame, Sparkles, X, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../components/ui/button';
-import { supabase } from '../lib/supabase';
+import { authHeaders, API_ROOT } from '../lib/api';
+import { capabilities, happytime, showRewardedAd } from '../platform/platform';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = API_ROOT;
 
 export default function DailyBonus({ onClaim }) {
     const { t } = useTranslation();
@@ -18,17 +19,11 @@ export default function DailyBonus({ onClaim }) {
     const [countdown, setCountdown] = useState(0);
 
     const getAuthHeaders = async () => {
-        const {
-            data: { session },
-        } = await supabase.auth.getSession();
-
-        if (!session?.access_token) {
+        const headers = await authHeaders();
+        if (!headers.Authorization) {
             throw new Error(t('dailyBonus.session.noActive'));
         }
-
-        return {
-            Authorization: `Bearer ${session.access_token}`,
-        };
+        return headers;
     };
 
     const fetchStatus = useCallback(async () => {
@@ -96,6 +91,34 @@ export default function DailyBonus({ onClaim }) {
                 if (onClaim) {
                     onClaim(response.data.reward);
                 }
+
+                // CrazyGames: offer to double the reward with a rewarded video.
+                if (capabilities.rewardedAds && response.data.can_double) {
+                    toast(t('dailyBonus.double.offer'), {
+                        duration: 15000,
+                        action: {
+                            label: t('dailyBonus.double.button'),
+                            onClick: async () => {
+                                const watched = await showRewardedAd();
+                                if (!watched) {
+                                    toast.error(t('ads.unavailable'));
+                                    return;
+                                }
+                                try {
+                                    const headers = await authHeaders();
+                                    const r = await axios.post(`${API}/daily/double`, {}, { headers });
+                                    toast.success(t('dailyBonus.double.done', {
+                                        reward: Math.floor(r.data.extra_reward).toLocaleString(),
+                                    }));
+                                    happytime();
+                                    if (onClaim) onClaim(r.data.extra_reward);
+                                } catch (e) {
+                                    toast.error(e.response?.data?.detail || t('dailyBonus.errors.claimFailed'));
+                                }
+                            },
+                        },
+                    });
+                }
             }
         } catch (error) {
             const message =
@@ -129,30 +152,26 @@ export default function DailyBonus({ onClaim }) {
         <>
             <button
                 onClick={() => setShowModal(true)}
-                className={`relative flex items-center gap-2 px-3 py-2 rounded-sm transition-all duration-200 ${
-                    status?.available
-                        ? 'bg-gradient-to-r from-yellow-500/20 to-orange-500/20 border border-yellow-500/50 hover:border-yellow-400 text-yellow-400 glow-pulse-gold'
-                        : 'bg-secondary/50 border border-border hover:border-muted-foreground text-muted-foreground'
-                }`}
+                className={`game-btn relative ${status?.available ? 'game-btn--primary' : 'game-btn--ghost'}`}
                 data-testid="daily-bonus-button"
             >
-                <Gift className={`w-5 h-5 ${status?.available ? 'animate-bounce' : ''}`} />
-                <span className="font-medium text-sm">
+                <Gift className="w-4 h-4" />
+                <span>
                     {status?.available ? t('dailyBonus.button.claim') : formatTime(countdown)}
                 </span>
                 {status?.available && (
-                    <span className="absolute -top-1 -right-1 w-3 h-3 bg-yellow-400 rounded-full animate-ping" />
+                    <span className="absolute -top-1 -right-1 w-3 h-3 bg-signal-400 rounded-full ring-2 ring-background" />
                 )}
             </button>
 
             {showModal && (
                 <div
-                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm fade-in"
+                    className="game-dialog-backdrop"
                     data-testid="daily-bonus-modal"
                     onClick={() => setShowModal(false)}
                 >
                     <div
-                        className="relative w-full max-w-md bg-card border border-border rounded-sm p-6 slide-in-right"
+                        className="game-dialog relative w-full max-w-md text-left"
                         onClick={e => e.stopPropagation()}
                     >
                         <button
@@ -167,7 +186,7 @@ export default function DailyBonus({ onClaim }) {
                             <div
                                 className={`inline-flex items-center justify-center w-16 h-16 rounded-full mb-4 ${
                                     status?.available
-                                        ? 'bg-gradient-to-br from-yellow-500/30 to-orange-500/30 border-2 border-yellow-500/50'
+                                        ? 'bg-launch-400/15 border-2 border-launch-400/50'
                                         : 'bg-muted border border-border'
                                 }`}
                             >
@@ -212,7 +231,7 @@ export default function DailyBonus({ onClaim }) {
                                             key={day}
                                             className={`flex-1 h-2 rounded-full transition-all ${
                                                 isCompleted
-                                                    ? 'bg-gradient-to-r from-yellow-500 to-orange-500'
+                                                    ? 'bg-launch-400'
                                                     : isNext
                                                     ? 'bg-yellow-500/50 animate-pulse'
                                                     : isCurrent
@@ -226,9 +245,9 @@ export default function DailyBonus({ onClaim }) {
                         </div>
 
                         <div
-                            className={`p-4 rounded-sm mb-6 ${
+                            className={`p-4 rounded-xl mb-6 ${
                                 status?.available
-                                    ? 'bg-gradient-to-r from-yellow-500/10 to-orange-500/10 border border-yellow-500/30'
+                                    ? 'bg-launch-400/10 border border-launch-400/30'
                                     : 'bg-muted/50 border border-border'
                             }`}
                         >
@@ -257,7 +276,7 @@ export default function DailyBonus({ onClaim }) {
                             <Button
                                 onClick={handleClaim}
                                 disabled={claiming}
-                                className="w-full h-12 font-bold text-lg bg-gradient-to-r from-yellow-500 to-orange-500 text-black hover:from-yellow-400 hover:to-orange-400 rounded-sm btn-active"
+                                className="game-btn game-btn--primary w-full h-12 text-base"
                                 data-testid="claim-daily-btn"
                             >
                                 {claiming ? (

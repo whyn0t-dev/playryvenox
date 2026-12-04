@@ -14,7 +14,16 @@ export default function LoginPage() {
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const { login } = useAuth();
+    const { login, playAsGuest } = useAuth();
+    const [guestLoading, setGuestLoading] = useState(false);
+
+    const handleGuest = async () => {
+        setGuestLoading(true);
+        const result = await playAsGuest();
+        setGuestLoading(false);
+        if (result.success) navigate('/game');
+        else setError(result.error);
+    };
     const navigate = useNavigate();
 
     const handleSubmit = async (e) => {
@@ -131,6 +140,25 @@ export default function LoginPage() {
                         )}
                     </Button>
                 </form>
+
+                <div className="mt-4">
+                    <div className="relative my-4 text-center text-xs text-muted-foreground">
+                        <span className="bg-card px-2 relative z-10">{t('login.or')}</span>
+                        <div className="absolute inset-x-0 top-1/2 border-t border-border" />
+                    </div>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full h-11 rounded-sm"
+                        onClick={handleGuest}
+                        disabled={guestLoading || loading}
+                        data-testid="login-guest-btn"
+                    >
+                        {guestLoading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+                        {t('login.guest')}
+                    </Button>
+                    <p className="mt-2 text-center text-xs text-muted-foreground">{t('login.guestHint')}</p>
+                </div>
 
                 <div className="mt-6 text-center">
                     <p className="text-muted-foreground text-sm">

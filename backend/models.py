@@ -1,6 +1,17 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Float, Integer, DateTime, ForeignKey, Index
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    String,
+    Float,
+    Integer,
+    DateTime,
+    ForeignKey,
+    Index,
+    PrimaryKeyConstraint,
+)
 from sqlalchemy.orm import relationship
 from sqlalchemy.dialects.postgresql import UUID
 from database import Base
@@ -14,10 +25,18 @@ class User(Base):
     __tablename__ = "users"
 
     id = Column(UUID(as_uuid=True), primary_key=True)
-    email = Column(String(255), unique=True, nullable=False, index=True)
+    # Nullable: CrazyGames and guest accounts have no email.
+    email = Column(String(255), unique=True, nullable=True, index=True)
     username = Column(String(100), unique=True, nullable=False, index=True)
     role = Column(String(50), default="player")
     created_at = Column(DateTime(timezone=True), default=utc_now)
+
+    # "web" (Supabase email account), "crazygames" or "guest"
+    platform = Column(String(20), default="web")
+    crazygames_user_id = Column(String(128), nullable=True)
+    is_guest = Column(Boolean, nullable=False, default=False)
+    guest_token_hash = Column(String(64), nullable=True)
+    avatar_url = Column(String(500), nullable=True)
 
     player_stats = relationship(
         "PlayerStats",
@@ -43,7 +62,7 @@ class PlayerStats(Base):
     )
     current_users = Column(Float, default=0)
     total_users_generated = Column(Float, default=0, index=True)
-    click_power = Column(Integer, default=1)
+    click_power = Column(Float, default=1)
     passive_income = Column(Float, default=0)
     level = Column(Integer, default=1)
     last_calculated_at = Column(DateTime(timezone=True), default=utc_now)
@@ -52,6 +71,37 @@ class PlayerStats(Base):
     last_daily_claim = Column(DateTime(timezone=True), nullable=True)
     daily_streak = Column(Integer, default=0)
     total_daily_claims = Column(Integer, default=0)
+    last_daily_reward = Column(Float, nullable=False, default=0)
+    daily_doubled = Column(Boolean, nullable=False, default=False)
+
+    # Anti-cheat click token bucket
+    total_clicks = Column(BigInteger, nullable=False, default=0)
+    click_tokens = Column(Float, nullable=False, default=30)
+    last_click_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Prestige
+    prestige_points = Column(Integer, nullable=False, default=0)
+    total_prestiges = Column(Integer, nullable=False, default=0)
+
+    # Rewarded ad boost cooldown
+    last_ad_boost_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Cached derived values (see game_logic.refresh_multipliers)
+    synergy_pct = Column(Float, nullable=False, default=0)
+    click_multiplier = Column(Float, nullable=True)
+    passive_multiplier = Column(Float, nullable=True)
+    offline_cap_hours = Column(Float, nullable=True)
+
+    # Viral moments / frenzy
+    frenzy_until = Column(DateTime(timezone=True), nullable=True)
+    frenzy_mult = Column(Float, nullable=False, default=1)
+    last_viral_at = Column(DateTime(timezone=True), nullable=True)
+    total_virals = Column(Integer, nullable=False, default=0)
+
+    # Welcome-back reward (x2 with a rewarded ad)
+    last_offline_gain = Column(Float, nullable=False, default=0)
+    last_offline_at = Column(DateTime(timezone=True), nullable=True)
+    offline_doubled = Column(Boolean, nullable=False, default=False)
 
     user = relationship("User", back_populates="player_stats")
 
@@ -62,7 +112,7 @@ class Upgrade(Base):
     id = Column(String(50), primary_key=True)
     name = Column(String(100), nullable=False)
     type = Column(String(20), nullable=False, index=True)
-    effect = Column(Integer, nullable=False)
+    effect = Column(Float, nullable=False)
     base_cost = Column(Float, nullable=False)
     description = Column(String(255))
     sort_order = Column(Integer, default=0)
@@ -130,12 +180,24 @@ class UserTransfer(Base):
     )
 
 
+class PlayerAchievement(Base):
+    __tablename__ = "player_achievements"
+
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    achievement_id = Column(String(50), nullable=False)
+    unlocked_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    __table_args__ = (PrimaryKeyConstraint("user_id", "achievement_id"),)
+
+
 class BaseBuilding(Base):
     __tablename__ = "base_buildings"
 
     user_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("users.id"),
+        ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
         nullable=False,
     )
@@ -152,7 +214,9 @@ class BaseBuilding(Base):
 class BaseStats(Base):
     __tablename__ = "base_stats"
 
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), primary_key=True)
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
 
     grid_width = Column(Integer, default=10)
     grid_height = Column(Integer, default=10)

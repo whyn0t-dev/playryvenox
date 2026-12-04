@@ -5,6 +5,18 @@ import { initReactI18next } from "react-i18next";
 import fr from "./locales/fr.json";
 import en from "./locales/en.json";
 
+// Saved choice first, then the browser language (CrazyGames players come from
+// everywhere: English unless the browser is French). Storage access is wrapped:
+// it can throw inside sandboxed iframes.
+function initialLanguage() {
+  try {
+    const saved = window.localStorage.getItem("i18nextLng");
+    if (saved) return saved;
+  } catch (_) {}
+  const nav = (navigator.language || "en").toLowerCase();
+  return nav.startsWith("fr") ? "fr" : "en";
+}
+
 i18n
   .use(initReactI18next)
   .init({
@@ -12,7 +24,7 @@ i18n
       fr: { translation: fr },
       en: { translation: en },
     },
-    lng: localStorage.getItem("i18nextLng") || "fr",
+    lng: initialLanguage(),
     fallbackLng: "en",
     interpolation: {
       escapeValue: false,

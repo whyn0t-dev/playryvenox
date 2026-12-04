@@ -53,7 +53,7 @@ export default function FAQPage() {
         <meta property="og:type" content="website" />
       </Helmet>
 
-      <main className="min-h-screen bg-black text-white px-6 py-16">
+      <main className="min-h-screen text-foreground px-6 py-16">
         <div className="max-w-4xl mx-auto space-y-12">
           <header className="text-center space-y-6">
             <p className="text-sm uppercase tracking-[0.3em] text-gray-400">

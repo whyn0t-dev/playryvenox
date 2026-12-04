@@ -2,8 +2,9 @@ import "@/App.css";
 import "@/i18n";
 
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
-import { useEffect, useState } from "react";
-import { AuthProvider } from "./contexts/AuthContext";
+import { Suspense, lazy, useEffect, useState } from "react";
+import { HelmetProvider } from "react-helmet-async";
+import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { Toaster } from "./components/ui/sonner";
 import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -12,7 +13,7 @@ import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import GamePage from "./pages/GamePage";
 import LeaderboardPage from "./pages/LeaderboardPage";
-import ProfilePage from "./pages/ProfilePage";
+
 import AuthConfirmPage from "./pages/AuthPageConfirm";
 import AboutPage from "./pages/AboutPage";
 import FAQPage from "./pages/FAQPage";
@@ -22,31 +23,35 @@ import TermsPage from "./pages/TermsPage";
 import LegalNoticePage from "./pages/LegalNoticePage";
 import Footer from "./components/Footer";
 import GlobalAudio from "./components/GlobalAudio";
-import BasePage from "./pages/BasePage";
-import AdBanner from "./components/AdBanner"; // ✅ Import
-import { HelmetProvider } from 'react-helmet-async';
 
-function AppContent({ soundEnabled, toggleSound }) {
+import AdBanner from "./components/AdBanner";
+import GameScreen from "./game/GameScreen";
+import { IS_CRAZYGAMES, capabilities, loadingStart, onAdStateChange } from "./platform/platform";
+import { Loader2 } from "lucide-react";
+import { Button } from "./components/ui/button";
+import { useTranslation } from "react-i18next";
+
+// three.js (base) and the profile are downloaded only when opened.
+const BasePage = lazy(() => import("./pages/BasePage"));
+const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+const PageLoader = () => (
+  <div className="flex min-h-[50vh] items-center justify-center">
+    <Loader2 className="h-8 w-8 animate-spin text-primary" />
+  </div>
+);
+
+/* ---------------------------------------------------------------- web */
+function WebApp({ soundEnabled, toggleSound }) {
   const location = useLocation();
-
   const hideAds = ["/game", "/login", "/register", "/auth/confirm"];
-  const showAds = !hideAds.includes(location.pathname);
+  const showAds = capabilities.externalAds && !hideAds.includes(location.pathname);
 
   return (
     <>
       <Navbar soundEnabled={soundEnabled} toggleSound={toggleSound} />
-
-      {/* ✅ Annonce TOP */}
-      {showAds && (
-        <AdBanner
-          slot="5693914067"
-          style={{ marginTop: "8px", marginBottom: "8px" }}
-        />
-      )}
-
+      {showAds && <AdBanner slot="5693914067" style={{ marginTop: "8px", marginBottom: "8px" }} />}
       <main>
-        <GlobalAudio enabled={soundEnabled} />
-
+        <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
@@ -59,74 +64,87 @@ function AppContent({ soundEnabled, toggleSound }) {
           <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/legal-notice" element={<LegalNoticePage />} />
-          <Route
-            path="/base"
-            element={
-              <ProtectedRoute>
-                <BasePage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/game"
-            element={
-              <ProtectedRoute>
-                <GamePage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/profile"
-            element={
-              <ProtectedRoute>
-                <ProfilePage />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/base" element={<ProtectedRoute><BasePage /></ProtectedRoute>} />
+          <Route path="/game" element={<ProtectedRoute><GamePage soundEnabled={soundEnabled} toggleSound={toggleSound} /></ProtectedRoute>} />
+          <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
         </Routes>
+        </Suspense>
       </main>
-
-      {/* ✅ Annonce BOTTOM */}
-      {showAds && (
-        <AdBanner
-          slot="5693914067"
-          style={{ marginTop: "8px", marginBottom: "8px" }}
-        />
-      )}
-
+      {showAds && <AdBanner slot="5693914067" style={{ marginTop: "8px", marginBottom: "8px" }} />}
       <Footer />
     </>
   );
 }
 
+/* ---------------------------------------------------------- CrazyGames */
+// One full-screen page: no navbar, footer, external links or external ads.
+function CrazyGamesApp({ soundEnabled, toggleSound }) {
+  const { t } = useTranslation();
+  const { user, loading } = useAuth();
+
+  if (loading || user === null) {
+    return (
+      <div className="flex h-[100dvh] items-center justify-center">
+        <Loader2 className="h-10 w-10 animate-spin text-primary" />
+      </div>
+    );
+  }
+  if (!user) {
+    return (
+      <div className="flex h-[100dvh] flex-col items-center justify-center gap-3 p-6 text-center">
+        <p>{t("game.errors.syncFailed")}</p>
+        <Button onClick={() => window.location.reload()}>{t("common.retry")}</Button>
+      </div>
+    );
+  }
+  return <GameScreen soundEnabled={soundEnabled} toggleSound={toggleSound} />;
+}
+
+/* ---------------------------------------------------------------- root */
+function readSoundPref() {
+  try {
+    const v = window.localStorage.getItem("soundEnabled");
+    return v === null ? IS_CRAZYGAMES : v === "true"; // music on by default on CrazyGames
+  } catch (_) {
+    return IS_CRAZYGAMES;
+  }
+}
+
 function App() {
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(readSoundPref);
+  const [adPlaying, setAdPlaying] = useState(false);
 
   useEffect(() => {
-    const savedSound = localStorage.getItem("soundEnabled");
-    if (savedSound !== null) {
-      setSoundEnabled(savedSound === "true");
-    }
+    if (IS_CRAZYGAMES) loadingStart();
+    return onAdStateChange(setAdPlaying); // mute while a video ad plays
   }, []);
 
   const toggleSound = () => {
     setSoundEnabled((prev) => {
       const next = !prev;
-      localStorage.setItem("soundEnabled", String(next));
+      try {
+        window.localStorage.setItem("soundEnabled", String(next));
+      } catch (_) {}
       return next;
     });
   };
 
+  const audioOn = soundEnabled && !adPlaying;
+
   return (
     <HelmetProvider>
       <AuthProvider>
-        <div className="App min-h-screen bg-background text-foreground">
+        <div className={`App min-h-screen bg-background text-foreground ${IS_CRAZYGAMES ? "platform-crazygames" : ""}`}>
           <div className="app-background" />
           <BrowserRouter>
-            <AppContent soundEnabled={soundEnabled} toggleSound={toggleSound} />
+            <GlobalAudio enabled={audioOn} always={IS_CRAZYGAMES} />
+            {IS_CRAZYGAMES ? (
+              <CrazyGamesApp soundEnabled={soundEnabled} toggleSound={toggleSound} />
+            ) : (
+              <WebApp soundEnabled={soundEnabled} toggleSound={toggleSound} />
+            )}
           </BrowserRouter>
-
-          <Toaster position="bottom-right" />
+          <Toaster position={IS_CRAZYGAMES ? "top-center" : "bottom-right"} />
         </div>
       </AuthProvider>
     </HelmetProvider>

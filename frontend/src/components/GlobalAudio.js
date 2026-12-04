@@ -1,14 +1,17 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 
-export default function GlobalAudio({ enabled }) {
+// Relative to PUBLIC_URL so it also works when the game is served from a
+// sub-folder (CrazyGames upload).
+const MUSIC = `${process.env.PUBLIC_URL || ""}/sounds/music.mp3`;
+
+export default function GlobalAudio({ enabled, always = false }) {
   const audioRef = useRef(null);
   const location = useLocation();
 
   const getMusicByRoute = (pathname) => {
-    if (pathname === "/") return "/sounds/music.mp3";
-    if (pathname === "/game") return "/sounds/music.mp3";
-    if (pathname === "/leaderboard") return "/sounds/music.mp3";
+    if (always) return MUSIC;
+    if (["/", "/game", "/leaderboard"].includes(pathname)) return MUSIC;
     return null;
   };
 
@@ -26,8 +29,7 @@ export default function GlobalAudio({ enabled }) {
     }
 
     // Change musique seulement si différente
-    const fullSrc = window.location.origin + musicSrc;
-    if (audio.src !== fullSrc) {
+    if (!audio.src.endsWith(musicSrc.replace(/^\.\//, "/").replace(/^\./, ""))) {
       audio.src = musicSrc;
       audio.load();
     }
@@ -49,7 +51,8 @@ export default function GlobalAudio({ enabled }) {
     audio.play().catch(() => {});
 
     return () => clearInterval(fade);
-  }, [enabled, location.pathname]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, location.pathname, always]);
 
   return <audio ref={audioRef} loop preload="auto" />;
 }

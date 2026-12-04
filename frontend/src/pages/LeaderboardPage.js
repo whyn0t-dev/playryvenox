@@ -3,8 +3,9 @@ import axios from "axios";
 import { Trophy, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useTranslation } from "react-i18next";
+import { API_ROOT } from '../lib/api';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = API_ROOT;
 
 export default function LeaderboardPage() {
   const { t } = useTranslation();

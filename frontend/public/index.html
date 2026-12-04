@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
-		<meta name="theme-color" content="#0b0f19" />
+		<meta name="theme-color" content="#14123B" />
 
 		<!-- SEO -->
 		<title>
@@ -20,7 +20,9 @@
 		<meta name="robots" content="index, follow, max-image-preview:large" />
 		<meta name="author" content="Ryvenox" />
 
+		<!-- web-only:start -->
 		<link rel="canonical" href="https://playryvenox.com/" />
+		<!-- web-only:end -->
 
 		<!-- Open Graph -->
 		<meta property="og:type" content="website" />
@@ -51,20 +53,16 @@
 			content="https://playryvenox.com/og-cover-ryvenox.png"
 		/>
 
+		<!-- web-only:start -->
 		<!-- Sitemap -->
 		<link
 			rel="sitemap"
 			type="application/xml"
 			href="https://playryvenox.com/sitemap.xml"
 		/>
+		<!-- web-only:end -->
 
-		<!-- Fonts -->
-		<link rel="preconnect" href="https://fonts.googleapis.com" />
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-		<link
-			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap"
-			rel="stylesheet"
-		/>
+		<!-- Fonts are bundled with the app (see src/index.js) -->
 
 		<!-- Manifest / icons -->
 		<link rel="icon" href="%PUBLIC_URL%/logo-ryvenox.png" />
@@ -110,6 +108,7 @@
 			);
 		</script>
 
+		<!-- web-only:start (removed from the CrazyGames build by scripts/build-crazygames.js) -->
 		<!-- External script -->
 		<script src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
 
@@ -144,12 +143,14 @@
 			src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8937410484387042"
 			crossorigin="anonymous"
 		></script>
+		<!-- web-only:end -->
 	</head>
 
 	<body>
 		<noscript>You need to enable JavaScript to run this app.</noscript>
 		<div id="root"></div>
 
+		<!-- web-only:start -->
 		<!-- PostHog (inchangé) -->
 		<script>
 			!(function (t, e) {
@@ -210,5 +211,6 @@
 				},
 			});
 		</script>
+		<!-- web-only:end -->
 	</body>
 </html>

@@ -1,0 +1,270 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
+import { api } from "../lib/api";
+import { formatApiErrorDetail } from "../contexts/AuthContext";
+import { gameplayStart, gameplayStop, happytime, loadingStop } from "../platform/platform";
+import { formatNumber } from "./format";
+import { sfx } from "./sfx";
+
+const FLUSH_MS = 2000; // clicks go to the server in batches every 2 s
+const POLL_MS = 30000; // full resync every 30 s (the counter is extrapolated in between)
+const TICK_MS = 100;
+const MAX_BATCH = 200;
+
+/**
+ * Client side of the server-authoritative game loop.
+ * - The server is the source of truth for every number.
+ * - Between syncs the counter is extrapolated locally (passive income +
+ *   clicks not yet confirmed) so it moves smoothly at 10 fps.
+ * About 0.5 request/s per active player (measured: 300 players on one
+ * instance at ~20 ms median latency).
+ */
+export default function useGameEngine() {
+  const { t } = useTranslation();
+  const [state, setState] = useState(null);
+  const [displayUsers, setDisplayUsers] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [buying, setBuying] = useState(null);
+  const [frenzy, setFrenzy] = useState(null); // { mult, until }
+  const [welcomeBack, setWelcomeBack] = useState(null);
+
+  const base = useRef({ users: 0, at: Date.now(), passive: 0, click: 1 });
+  const pending = useRef(0);
+  const inFlight = useRef(0);
+  const flushing = useRef(null);
+  const firstLoad = useRef(true);
+  const frenzyRef = useRef(null);
+
+  const clickValue = () => {
+    const f = frenzyRef.current;
+    return base.current.click * (f && f.until > Date.now() ? f.mult : 1);
+  };
+
+  const setFrenzyFrom = (payload) => {
+    const f = payload ? { mult: payload.mult, until: Date.now() + payload.seconds_left * 1000 } : null;
+    frenzyRef.current = f;
+    setFrenzy(f);
+  };
+
+  const announceAchievements = useCallback(
+    (list) => {
+      (list || []).forEach((a) => {
+        sfx.achievement();
+        toast.success(t("achievements.unlocked", { name: t(`achievements.items.${a.id}.name`) }), {
+          description: a.reward > 0 ? t("achievements.reward", { amount: formatNumber(a.reward) }) : undefined,
+        });
+        happytime();
+      });
+    },
+    [t]
+  );
+
+  const setBase = (users, patch = {}) => {
+    base.current = { ...base.current, users, at: Date.now(), ...patch };
+  };
+
+  const fetchState = useCallback(async () => {
+    try {
+      const { data } = await api.get("/game/state");
+      setState(data);
+      setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
+      setFrenzyFrom(data.frenzy);
+      setError(null);
+      if (firstLoad.current) {
+        firstLoad.current = false;
+        if (data.welcome_back) setWelcomeBack(data.welcome_back);
+      }
+      announceAchievements(data.achievements_unlocked);
+      return data;
+    } catch (e) {
+      setError(e);
+      if (e.response?.status !== 401) toast.error(t("game.errors.syncFailed"));
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, [t, announceAchievements]);
+
+  const flush = useCallback(async () => {
+    if (flushing.current) return flushing.current;
+    const count = Math.min(pending.current, MAX_BATCH);
+    if (count <= 0) return null;
+    pending.current -= count;
+    inFlight.current = count;
+    flushing.current = (async () => {
+      try {
+        const { data } = await api.post("/game/click", { count });
+        inFlight.current = 0;
+        setBase(data.current_users);
+        if (!data.frenzy) setFrenzyFrom(null);
+        setState((s) => (s ? { ...s, current_users: data.current_users, total_users_generated: data.total_users_generated, total_clicks: data.total_clicks } : s));
+        announceAchievements(data.achievements_unlocked);
+      } catch (e) {
+        inFlight.current = 0; // dropped: the next sync corrects the counter
+        if (e.response?.status === 429) toast.error(t("game.errors.tooManyClicks"));
+      } finally {
+        flushing.current = null;
+      }
+    })();
+    return flushing.current;
+  }, [t, announceAchievements]);
+
+  const settle = useCallback(async () => {
+    await flush();
+    if (flushing.current) await flushing.current;
+  }, [flush]);
+
+  // boot + polling + batching
+  useEffect(() => {
+    let alive = true;
+    fetchState().then(() => {
+      if (!alive) return;
+      loadingStop();
+      gameplayStart();
+    });
+    const flushId = setInterval(flush, FLUSH_MS);
+    const pollId = setInterval(() => {
+      if (document.visibilityState === "visible") fetchState();
+    }, POLL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        gameplayStart();
+        fetchState();
+      } else {
+        flush();
+        gameplayStop();
+      }
+    };
+    const onLeave = () => flush();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onLeave);
+    return () => {
+      alive = false;
+      clearInterval(flushId);
+      clearInterval(pollId);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onLeave);
+      flush();
+      gameplayStop();
+    };
+  }, [fetchState, flush]);
+
+  // smooth local counter
+  useEffect(() => {
+    const id = setInterval(() => {
+      const b = base.current;
+      const elapsed = (Date.now() - b.at) / 1000;
+      setDisplayUsers(b.users + b.passive * elapsed + (pending.current + inFlight.current) * clickValue());
+      if (frenzyRef.current && frenzyRef.current.until <= Date.now()) {
+        frenzyRef.current = null;
+        setFrenzy(null);
+      }
+    }, TICK_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  const click = useCallback(() => {
+    pending.current += 1;
+    sfx.click();
+    if (pending.current >= MAX_BATCH) flush();
+    return clickValue();
+  }, [flush]);
+
+  const buyUpgrade = useCallback(
+    async (upgrade, quantity = 1) => {
+      if (buying) return;
+      setBuying(upgrade.id);
+      try {
+        await settle(); // make sure the server counted our clicks first
+        const { data } = await api.post("/game/buy-upgrade", { upgrade_id: upgrade.id, quantity });
+        setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
+        setState((s) =>
+          s
+            ? {
+                ...s,
+                current_users: data.current_users,
+                click_power: data.click_power,
+                passive_income: data.passive_income,
+                level: data.level,
+                upgrades: s.upgrades.map((u) => (u.id === data.upgrade_id ? { ...u, ...data.upgrade } : u)),
+              }
+            : s
+        );
+        if (data.milestone_reached) {
+          sfx.milestone();
+          toast.success(t("upgrades.milestoneToast", { name: t(`upgrades.items.${upgrade.id}.name`, upgrade.name), level: data.new_level }));
+        } else {
+          sfx.buy();
+        }
+        announceAchievements(data.achievements_unlocked);
+      } catch (e) {
+        sfx.error();
+        toast.error(formatApiErrorDetail(e.response?.data?.detail) || t("game.errors.buyUpgradeFailed"));
+        fetchState();
+      } finally {
+        setBuying(null);
+      }
+    },
+    [buying, settle, fetchState, t, announceAchievements]
+  );
+
+  const prestige = useCallback(async () => {
+    try {
+      await settle();
+      const { data } = await api.post("/game/prestige");
+      sfx.milestone();
+      toast.success(t("prestige.done", { points: data.gained_points }));
+      happytime();
+      announceAchievements(data.achievements_unlocked);
+      await fetchState();
+      return true;
+    } catch (e) {
+      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+      return false;
+    }
+  }, [settle, fetchState, t, announceAchievements]);
+
+  const claimViral = useCallback(async () => {
+    try {
+      await settle();
+      const { data } = await api.post("/game/viral");
+      sfx.viral();
+      happytime();
+      if (data.type === "frenzy") {
+        setFrenzyFrom({ mult: data.mult, seconds_left: data.seconds });
+        toast.success(t("viral.frenzy", { mult: data.mult, seconds: data.seconds }));
+      } else {
+        setBase(data.current_users);
+        toast.success(t("viral.cash", { amount: formatNumber(data.reward) }));
+      }
+      announceAchievements(data.achievements_unlocked);
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }, [settle, t, announceAchievements]);
+
+  /** Apply a reward computed by the server (ad boost, daily bonus…). */
+  const applyServerUsers = useCallback((current) => {
+    if (typeof current === "number") setBase(current);
+  }, []);
+
+  return {
+    state,
+    displayUsers,
+    loading,
+    error,
+    buying,
+    frenzy,
+    welcomeBack,
+    dismissWelcome: () => setWelcomeBack(null),
+    click,
+    buyUpgrade,
+    prestige,
+    claimViral,
+    refresh: fetchState,
+    applyServerUsers,
+  };
+}
