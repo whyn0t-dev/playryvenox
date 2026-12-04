@@ -809,7 +809,7 @@
     "campaigns.items.influencer_collab.name": "Influencer collab",
     "campaigns.items.tv_spot.name": "TV spot",
     "campaigns.items.super_bowl.name": "Super Bowl ad",
-    "prestige.campaignsWarning": "Warning: your {{count}} running campaign(s) will be lost.",
+    "prestige.campaignsWarning": "Warning: your {{count}} running campaign(s) will be lost. Finished campaigns are collected automatically.",
     "achievements.items.first_campaign.name": "First campaign",
     "achievements.items.first_campaign.desc": "Finish {{target}} marketing campaign",
     "achievements.items.ad_agency.name": "Ad agency",

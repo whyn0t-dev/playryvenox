@@ -51,8 +51,10 @@ export default function ExpansionPanel({ engine, users }) {
     );
   }
 
+  // live lifetime total (the panel data is only fetched when the tab opens)
+  const liveTotal = Math.max(data.total_users_generated, engine.state?.total_users_generated || 0);
   const next = data.regions.find((r) => r.state === "next");
-  const reachable = next && data.total_users_generated >= next.unlock_total;
+  const reachable = next && liveTotal >= next.unlock_total;
   const affordable = reachable && users >= next.cost;
   const path = [data.hq, ...data.regions.map((r) => r.id)];
 
@@ -120,7 +122,7 @@ export default function ExpansionPanel({ engine, users }) {
             <div className="progress-bar mt-2">
               <div
                 className="progress-bar-fill"
-                style={{ width: `${Math.min(100, (Math.log10(Math.max(1, data.total_users_generated)) / Math.log10(next.unlock_total)) * 100)}%` }}
+                style={{ width: `${Math.min(100, (Math.log10(Math.max(1, liveTotal)) / Math.log10(next.unlock_total)) * 100)}%` }}
               />
             </div>
           )}

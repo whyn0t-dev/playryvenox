@@ -13,10 +13,13 @@ CREATE TABLE IF NOT EXISTS player_campaigns (
     xp INTEGER NOT NULL,
     PRIMARY KEY (user_id, slot)
 );
--- The old 3D base is converted once into brand XP (3 XP per building).
+-- The old 3D base is converted once into brand XP, weighted by building type.
 ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS base_converted BOOLEAN NOT NULL DEFAULT FALSE;
 UPDATE player_stats ps
-   SET brand_xp = ps.brand_xp + 3 * b.n, click_multiplier = NULL, base_converted = TRUE
-  FROM (SELECT user_id, COUNT(*) AS n FROM base_buildings
-        WHERE building_type <> 'core' GROUP BY user_id) b
+   SET brand_xp = ps.brand_xp + b.xp, click_multiplier = NULL, base_converted = TRUE
+  FROM (SELECT user_id, SUM(CASE building_type
+                              WHEN 'generator' THEN 25 WHEN 'helicopter' THEN 25
+                              WHEN 'storage' THEN 25 WHEN 'defense_tower' THEN 15
+                              ELSE 3 END) AS xp
+        FROM base_buildings WHERE building_type <> 'core' GROUP BY user_id) b
  WHERE b.user_id = ps.user_id AND NOT ps.base_converted;

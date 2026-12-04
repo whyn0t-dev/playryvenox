@@ -218,21 +218,7 @@ async def collect_campaigns(request: Request, user: User = Depends(get_current_u
         await db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No finished campaign")
 
-    level_before = brand_level(stats.brand_xp or 0)
-    reward = sum(r.reward for r in done)
-    xp = sum(r.xp for r in done)
-    stats.current_users = (stats.current_users or 0) + reward
-    stats.total_users_generated = (stats.total_users_generated or 0) + reward
-    stats.brand_xp = (stats.brand_xp or 0) + xp
-    stats.total_campaigns = (stats.total_campaigns or 0) + len(done)
-    await db.execute(
-        delete(PlayerCampaign).where(
-            PlayerCampaign.user_id == user.id, PlayerCampaign.slot.in_([r.slot for r in done])
-        )
-    )
-    level_after = brand_level(stats.brand_xp)
-    if level_after != level_before:
-        await refresh_multipliers(db, stats)
+    gain = await collect_finished(db, stats, done)
     unlocked = await check_achievements(db, stats)
     await db.commit()
 
@@ -240,13 +226,44 @@ async def collect_campaigns(request: Request, user: User = Depends(get_current_u
     return {
         "success": True,
         "collected": len(done),
-        "reward": round(reward, 2),
-        "xp": xp,
-        "level_up": level_after > level_before,
-        "new_level": level_after,
+        "reward": round(gain["reward"], 2),
+        "xp": gain["xp"],
+        "level_up": gain["level_up"],
+        "new_level": gain["new_level"],
         "achievements_unlocked": unlocked,
         **state_payload(stats, remaining),
     }
+
+
+async def collect_finished(db: AsyncSession, stats: PlayerStats, done: list[PlayerCampaign]) -> dict:
+    """Credit finished campaigns (reward + brand XP) and delete them. No commit."""
+    level_before = brand_level(stats.brand_xp or 0)
+    reward = sum(r.reward for r in done)
+    xp = sum(r.xp for r in done)
+    stats.current_users = (stats.current_users or 0) + reward
+    stats.total_users_generated = (stats.total_users_generated or 0) + reward
+    stats.brand_xp = (stats.brand_xp or 0) + xp
+    stats.total_campaigns = (stats.total_campaigns or 0) + len(done)
+    if done:
+        await db.execute(
+            delete(PlayerCampaign).where(
+                PlayerCampaign.user_id == stats.user_id, PlayerCampaign.slot.in_([r.slot for r in done])
+            )
+        )
+    level_after = brand_level(stats.brand_xp)
+    if level_after != level_before:
+        await refresh_multipliers(db, stats)
+    return {"reward": reward, "xp": xp, "level_up": level_after > level_before, "new_level": level_after}
+
+
+async def collect_before_prestige(db: AsyncSession, stats: PlayerStats) -> None:
+    """Prestige: finished-but-uncollected campaigns are credited first (their
+    users count in the lifetime total and their XP is kept). No commit."""
+    rows = await running_campaigns(db, stats.user_id)
+    now = utc_now()
+    done = [r for r in rows if aware(r.ends_at) <= now]
+    if done:
+        await collect_finished(db, stats, done)
 
 
 async def cancel_all_campaigns(db: AsyncSession, user_id) -> None:

@@ -243,10 +243,15 @@ async def main():
             await conn.execute(text("update player_stats set current_users=1e12, total_users_generated=4e9 where user_id=:u"), {"u": nid})
         r = await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "super_bowl"})
         check("super bowl unlocked at 1B lifetime", r.status_code == 200, r.text[:100])
+        await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "social_post"})
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_campaigns set ends_at=now()-interval '1 second' where user_id=:u and campaign_id='super_bowl'"), {"u": nid})
+        tot0 = (await sql("select total_users_generated from player_stats where user_id=:u", u=nid))[0][0]
         r = await c.post("/api/game/prestige", headers=nh)
         left = (await sql("select count(*) from player_campaigns where user_id=:u", u=nid))[0][0]
-        bx = (await sql("select brand_xp from player_stats where user_id=:u", u=nid))[0][0]
-        check("prestige cancels running campaigns, keeps brand XP", r.status_code == 200 and left == 0 and bx == 75, (r.status_code, left, bx))
+        bx, tot1 = (await sql("select brand_xp, total_users_generated from player_stats where user_id=:u", u=nid))[0]
+        check("prestige: finished campaign collected first (+60 XP, reward counted), running one cancelled, brand XP kept",
+              r.status_code == 200 and left == 0 and bx == 135 and tot1 > tot0, (r.status_code, left, bx, tot0, tot1))
         await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "social_post"})  # left running for the delete test
 
         # ---- startup acquisitions

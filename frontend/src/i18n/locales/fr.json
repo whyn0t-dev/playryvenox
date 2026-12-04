@@ -843,7 +843,7 @@
     "campaigns.items.influencer_collab.name": "Collab influenceur",
     "campaigns.items.tv_spot.name": "Spot TV",
     "campaigns.items.super_bowl.name": "Pub au Super Bowl",
-    "prestige.campaignsWarning": "Attention : tes {{count}} campagne(s) en cours seront perdues.",
+    "prestige.campaignsWarning": "Attention : tes {{count}} campagne(s) en cours seront perdues. Les campagnes terminées sont récupérées automatiquement.",
     "achievements.items.first_campaign.name": "Première campagne",
     "achievements.items.first_campaign.desc": "Termine {{target}} campagne marketing",
     "achievements.items.ad_agency.name": "Agence de pub",

@@ -129,7 +129,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
             {tab === "funding" && <FundingPanel engine={engine} />}
             {tab === "achievements" && <AchievementsPanel refreshKey={achKey} />}
             {tab === "prestige" && (
-              <PrestigePanel prestige={state.prestige} total={state.total_users_generated} onPrestige={engine.prestige} runningCampaigns={state.campaigns?.running || 0} />
+              <PrestigePanel prestige={state.prestige} total={state.total_users_generated} onPrestige={engine.prestige} runningCampaigns={Math.max(0, (state.campaigns?.running || 0) - (state.campaigns?.ready || 0))} />
             )}
             {tab === "leaderboard" && <LeaderboardPanel me={user} />}
             {tab === "transfer" && <TransferPanel users={displayUsers} onDone={engine.refresh} />}

@@ -51,13 +51,16 @@ export default function AcquisitionsPanel({ engine, users }) {
   const total = engine.state?.prestige?.total_prestiges;
   useEffect(load, [load, total]);
 
+  // live lifetime total: a startup appears as soon as its threshold is passed
+  const liveTotal = engine.state?.total_users_generated || 0;
   const visible = useMemo(() => {
     if (!data) return { list: [], teaser: null };
-    const firstLocked = data.startups.findIndex((s) => !s.unlocked);
+    const startups = data.startups.map((s) => ({ ...s, unlocked: s.unlocked || liveTotal >= s.unlock_total }));
+    const firstLocked = startups.findIndex((s) => !s.unlocked);
     return firstLocked === -1
-      ? { list: data.startups, teaser: null }
-      : { list: data.startups.slice(0, firstLocked), teaser: data.startups[firstLocked] };
-  }, [data]);
+      ? { list: startups, teaser: null }
+      : { list: startups.slice(0, firstLocked), teaser: startups[firstLocked] };
+  }, [data, liveTotal]);
 
   if (!data) {
     return failed ? (

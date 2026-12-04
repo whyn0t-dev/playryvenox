@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.cors import CORSMiddleware
 
 from acquisitions import acquisition_router
-from campaigns import campaign_router, campaign_summary, cancel_all_campaigns
+from campaigns import campaign_router, campaign_summary, cancel_all_campaigns, collect_before_prestige
 from expansion import expansion_router
 from funding import funding_router
 from database import AsyncSessionLocal, Base, engine, get_db
@@ -605,6 +605,7 @@ async def do_prestige(
     prestige points (+10% click power and passive income each). Lifetime
     total, brand level — and therefore leaderboard rank — are kept."""
     stats, _ = await lock_stats(db, user.id)
+    await collect_before_prestige(db, stats)  # finished campaigns are never lost
     gain = prestige_gain(stats)
     if gain < 1:
         await db.commit()
