@@ -357,6 +357,8 @@ async def main():
         rate0 = st0["passive_income"] + 2 * st0["click_power"]
         check("4 parallel raises -> seed raised once, cash = 10 min of valuation",
               len(okr) == 1 and row[0] == 1 and abs(okr[0].json()["cash"] - 600 * rate0) / (600 * rate0) < 0.01, ([x.status_code for x in rs], row, okr[0].json().get("cash") if okr else None, rate0))
+        check("raise response names the round just raised (toast label)",
+              bool(okr) and okr[0].json().get("raised_round") == "seed" and okr[0].json().get("raised") == 1, okr[0].json() if okr else None)
         st1 = (await c.get("/api/game/state", headers=fh)).json()
         up1 = next(u for u in st1["upgrades"] if u["id"] == "landing_page")
         check("seed: +10% multipliers, upgrades -10%", abs(st1["passive_multiplier"] - 1.1) < 1e-6 and abs(up1["cost"] - up0["cost"] * 0.9) < 0.02, (st1["passive_multiplier"], up0["cost"], up1["cost"]))

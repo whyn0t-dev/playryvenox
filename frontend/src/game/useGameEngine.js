@@ -382,7 +382,8 @@ export default function useGameEngine() {
       const { data } = await api.post("/funding/raise");
       setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
       sfx.milestone();
-      toast.success(t("funding.raisedToast", { name: t(`funding.rounds.${data.raised}.name`), amount: formatNumber(data.cash) }));
+      const roundId = data.raised_round || data.rounds?.[data.raised - 1]?.id;
+      toast.success(t("funding.raisedToast", { name: t(`funding.rounds.${roundId}.name`), amount: formatNumber(data.cash) }));
       happytime();
       announceAchievements(data.achievements_unlocked);
       fetchState(); // upgrade prices, viral pace, slots and offline cap may change

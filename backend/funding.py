@@ -84,8 +84,8 @@ async def raise_round(request: Request, user: User = Depends(get_current_user), 
     await db.commit()
     return {
         "success": True,
-        "raised": rnd["id"],
         "cash": cash,
         "achievements_unlocked": unlocked,
-        **funding_payload(stats),
+        **funding_payload(stats),  # "raised" = number of rounds raised so far
+        "raised_round": rnd["id"],  # the round just raised (separate key: "raised" is the count)
     }
