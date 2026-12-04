@@ -95,6 +95,33 @@ export async function getCrazyGamesUserToken() {
   }
 }
 
+/**
+ * CrazyGames "mute audio" setting (game.settings.muteAudio): calls fn(muted)
+ * now and on every change. Returns an unsubscribe function.
+ */
+export function onPlatformMuteChange(fn) {
+  let active = true;
+  let listener = null;
+  getSdk().then((sdk) => {
+    if (!active || !sdk || !sdk.game) return;
+    try {
+      fn(!!(sdk.game.settings && sdk.game.settings.muteAudio));
+      listener = (settings) => fn(!!(settings && settings.muteAudio));
+      sdk.game.addSettingsChangeListener && sdk.game.addSettingsChangeListener(listener);
+    } catch (e) {
+      console.warn("[platform]", e);
+    }
+  });
+  return () => {
+    active = false;
+    getSdk().then((sdk) => {
+      try {
+        if (listener && sdk && sdk.game && sdk.game.removeSettingsChangeListener) sdk.game.removeSettingsChangeListener(listener);
+      } catch (_) {}
+    });
+  };
+}
+
 export async function onCrazyGamesAuthChange(listener) {
   const sdk = await getSdk();
   if (!sdk || !sdk.user || !sdk.user.addAuthListener) return () => {};

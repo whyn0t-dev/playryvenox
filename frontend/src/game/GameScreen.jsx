@@ -8,7 +8,7 @@ import DailyBonus from "../components/DailyBonus";
 import SlowHint from "../components/SlowHint";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
-import { IS_CRAZYGAMES, capabilities, happytime, onAdStateChange, showCrazyGamesLogin, showRewardedAd } from "../platform/platform";
+import { IS_CRAZYGAMES, capabilities, happytime, onAdStateChange, onPlatformMuteChange, showCrazyGamesLogin, showRewardedAd } from "../platform/platform";
 import useGameEngine from "./useGameEngine";
 import { AchievementsPanel, LeaderboardPanel, PrestigePanel, TransferPanel, UpgradesPanel } from "./Panels";
 import AcquisitionsPanel from "./AcquisitionsPanel";
@@ -31,10 +31,25 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
   const [tab, setTab] = useState("upgrades");
   const [achKey, setAchKey] = useState(0);
 
-  // sound effects follow the sound toggle and are muted during ads
+  // sound effects follow the sound toggle, and are muted during ads and when
+  // CrazyGames asks the game to mute (game.settings.muteAudio)
   useEffect(() => {
-    setSfxEnabled(soundEnabled);
-    return onAdStateChange((playing) => setSfxEnabled(soundEnabled && !playing));
+    let adPlaying = false;
+    let platformMuted = false;
+    const apply = () => setSfxEnabled(soundEnabled && !adPlaying && !platformMuted);
+    apply();
+    const offAd = onAdStateChange((playing) => {
+      adPlaying = playing;
+      apply();
+    });
+    const offMute = onPlatformMuteChange((muted) => {
+      platformMuted = muted;
+      apply();
+    });
+    return () => {
+      offAd && offAd();
+      offMute();
+    };
   }, [soundEnabled]);
 
   const anyAffordable = (state?.upgrades || []).some((u) => displayUsers >= u.cost);
