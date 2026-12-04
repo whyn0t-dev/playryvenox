@@ -68,8 +68,15 @@ export function UpgradesPanel({ upgrades, users, buying, onBuy, growth = GROWTH_
     }).filter((g) => g.visible.length);
   }, [upgrades, t]);
 
+  const firstTime = (upgrades || []).every((u) => u.level === 0);
   return (
     <div className="space-y-4">
+      {firstTime && (
+        <div className="upgrade-card" style={{ borderColor: "hsl(46 100% 62% / 0.55)" }} data-testid="onboarding-upgrades">
+          <p className="text-sm font-bold">{t("onboarding.upgradesTitle")}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t("onboarding.upgradesText")}</p>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{t("upgrades.hint")}</p>
         <div className="buy-toggle" role="group" aria-label={t("upgrades.buyAmount")}>

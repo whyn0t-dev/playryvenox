@@ -22,11 +22,11 @@ import PrivacyPolicyPage from "./pages/PrivacyPolicyPage";
 import TermsPage from "./pages/TermsPage";
 import LegalNoticePage from "./pages/LegalNoticePage";
 import Footer from "./components/Footer";
-import GlobalAudio from "./components/GlobalAudio";
 
 import AdBanner from "./components/AdBanner";
 import GameScreen from "./game/GameScreen";
-import { IS_CRAZYGAMES, capabilities, loadingStart, onAdStateChange } from "./platform/platform";
+import SlowHint from "./components/SlowHint";
+import { IS_CRAZYGAMES, capabilities, loadingStart } from "./platform/platform";
 import { Loader2 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { useTranslation } from "react-i18next";
@@ -84,8 +84,9 @@ function CrazyGamesApp({ soundEnabled, toggleSound }) {
 
   if (loading || user === null) {
     return (
-      <div className="flex h-[100dvh] items-center justify-center">
+      <div className="flex h-[100dvh] flex-col items-center justify-center gap-4">
         <Loader2 className="h-10 w-10 animate-spin text-primary" />
+        <SlowHint />
       </div>
     );
   }
@@ -104,7 +105,7 @@ function CrazyGamesApp({ soundEnabled, toggleSound }) {
 function readSoundPref() {
   try {
     const v = window.localStorage.getItem("soundEnabled");
-    return v === null ? IS_CRAZYGAMES : v === "true"; // music on by default on CrazyGames
+    return v === null ? IS_CRAZYGAMES : v === "true"; // sound effects on by default on CrazyGames
   } catch (_) {
     return IS_CRAZYGAMES;
   }
@@ -112,11 +113,10 @@ function readSoundPref() {
 
 function App() {
   const [soundEnabled, setSoundEnabled] = useState(readSoundPref);
-  const [adPlaying, setAdPlaying] = useState(false);
 
   useEffect(() => {
     if (IS_CRAZYGAMES) loadingStart();
-    return onAdStateChange(setAdPlaying); // mute while a video ad plays
+    // sound effects are muted during ads in GameScreen (onAdStateChange)
   }, []);
 
   const toggleSound = () => {
@@ -129,15 +129,12 @@ function App() {
     });
   };
 
-  const audioOn = soundEnabled && !adPlaying;
-
   return (
     <HelmetProvider>
       <AuthProvider>
         <div className={`App min-h-screen bg-background text-foreground ${IS_CRAZYGAMES ? "platform-crazygames" : ""}`}>
           <div className="app-background" />
           <BrowserRouter>
-            <GlobalAudio enabled={audioOn} always={IS_CRAZYGAMES} />
             {IS_CRAZYGAMES ? (
               <CrazyGamesApp soundEnabled={soundEnabled} toggleSound={toggleSound} />
             ) : (

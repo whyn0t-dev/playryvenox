@@ -193,7 +193,7 @@
     "game.transfer.errors.invalidAmount": "Veuillez saisir un montant valide",
     "game.transfer.errors.notEnoughUsers": "Vous n'avez pas assez de users",
     "game.transfer.errors.failed": "Échec du transfert",
-    "game.clicker.launch": "Launch",
+    "game.clicker.launch": "Grandis !",
     "game.clicker.campaign": "CAMPAGNE",
     "game.clicker.help": "Cliquez pour acquérir des users",
     "game.clicker.passiveEarning": "Génère automatiquement {{amount}}/sec",
@@ -758,8 +758,8 @@
     "common.soundOn": "Activer le son",
     "common.soundOff": "Couper le son",
     "game.usersUnit": "utilisateurs",
-    "game.clicker.sub": "une campagne",
-    "game.clicker.aria": "Lancer une campagne (clic, Espace ou Entrée)",
+    "game.clicker.sub": "gagne des utilisateurs",
+    "game.clicker.aria": "Gagner des utilisateurs (clic, Espace ou Entrée)",
     "game.transfer.intro": "Envoie des utilisateurs à un autre fondateur. Une commission est prélevée.",
     "stages.garage": "Startup de garage",
     "stages.coworking": "Bureau en coworking",
@@ -944,5 +944,11 @@
     "achievements.items.seed_funded.name": "Premiers investisseurs",
     "achievements.items.seed_funded.desc": "Lève ton tour de seed",
     "achievements.items.unicorn_ipo.name": "Cloche de la bourse",
-    "achievements.items.unicorn_ipo.desc": "Lève les {{target}} tours jusqu'à l'introduction en bourse"
+    "achievements.items.unicorn_ipo.desc": "Lève les {{target}} tours jusqu'à l'introduction en bourse",
+    "tabs.new": "NEW",
+    "tabs.unlocked": "Nouvel onglet débloqué : {{name}}",
+    "common.slowServer": "Démarrage du serveur de jeu, ça peut prendre quelques secondes…",
+    "onboarding.tapHint": "Touche pour gagner tes premiers utilisateurs !",
+    "onboarding.upgradesTitle": "Dépense tes utilisateurs en améliorations",
+    "onboarding.upgradesText": "Landing page = plus d'utilisateurs par clic. Stagiaire = des utilisateurs chaque seconde, même quand tu es absent."
 }

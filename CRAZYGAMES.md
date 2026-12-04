@@ -59,11 +59,17 @@ yarn build:crazygames   # crée crazygames-build.zip
    pub refusée/échouée → **aucune** récompense, son coupé pendant les pubs, mobile portrait.
 3. Remplis la fiche : titre, description, captures 16:9, miniatures, catégorie (Clicker / Idle).
 
-## 4. Fichiers manquants dans le dépôt
+## 4. Logo, son et langue
 
-`public/sounds/music.mp3`, `public/logo-ryvenox.png` et `public/og-cover-ryvenox.png`
-sont référencés mais absents du dépôt : ajoute-les dans `frontend/public/`
-(sinon pas de musique ni d'icône, sur le site comme sur CrazyGames).
+- Logo, favicon et icônes sont dans `frontend/public/` ; les visuels de la fiche
+  CrazyGames (1920x1080, 800x1200, 800x800) sont dans `marketing/crazygames/`.
+- Pas de musique (aucun fichier libre de droits fourni) : seuls les effets sonores,
+  générés par le code, sont joués. Pour remettre une musique, ajouter le fichier et
+  réintégrer un lecteur audio dans `App.js`.
+- Sur CrazyGames le jeu démarre en anglais (exigence du portail) ; un bouton EN/FR
+  est dans l'en-tête du jeu.
+- Prise en main : les onglets apparaissent au fil de la progression (pastille « NEW »),
+  bulle d'aide sur le bouton au premier lancement, encart d'aide sur les améliorations.
 
 ## 5. Économie et équilibrage
 

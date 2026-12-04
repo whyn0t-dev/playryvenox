@@ -5,6 +5,7 @@ import {
   Award, Briefcase, Building2, Crown, Flame, Gift, Globe2, Loader2, Megaphone, Radio, ShoppingCart, SendHorizontal, TrendingUp, Trophy, User, Volume2, VolumeX,
 } from "lucide-react";
 import DailyBonus from "../components/DailyBonus";
+import SlowHint from "../components/SlowHint";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
 import { IS_CRAZYGAMES, capabilities, happytime, onAdStateChange, showCrazyGamesLogin, showRewardedAd } from "../platform/platform";
@@ -38,18 +39,22 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
 
   const anyAffordable = (state?.upgrades || []).some((u) => displayUsers >= u.cost);
   const campaignsReady = useCampaignsReady(state?.campaigns);
-  const tabs = [
-    { id: "upgrades", icon: ShoppingCart, label: t("tabs.upgrades"), dot: anyAffordable && tab !== "upgrades" },
-    { id: "campaigns", icon: Radio, label: t("tabs.campaigns"), dot: campaignsReady && tab !== "campaigns" },
-    { id: "acquisitions", icon: Briefcase, label: t("tabs.acquisitions") },
-    { id: "expansion", icon: Globe2, label: t("tabs.expansion") },
-    { id: "funding", icon: TrendingUp, label: t("tabs.funding") },
-    { id: "achievements", icon: Award, label: t("tabs.achievements") },
-    { id: "prestige", icon: Crown, label: t("tabs.prestige"), dot: state?.prestige?.available_gain > 0 },
-    { id: "leaderboard", icon: Trophy, label: t("tabs.leaderboard") },
-    ...(user && !user.is_guest ? [{ id: "transfer", icon: SendHorizontal, label: t("tabs.transfer") }] : []),
-    ...(IS_CRAZYGAMES ? [{ id: "profile", icon: User, label: t("tabs.profile") }] : []),
+  // Tabs appear as the company grows (lifetime users), so a new player only
+  // sees what matters in the first minutes. Lifetime total survives prestige.
+  const total = state?.total_users_generated || 0;
+  const allTabs = [
+    { id: "upgrades", icon: ShoppingCart, label: t("tabs.upgrades"), dot: anyAffordable && tab !== "upgrades", at: 0 },
+    { id: "campaigns", icon: Radio, label: t("tabs.campaigns"), dot: campaignsReady && tab !== "campaigns", at: TAB_UNLOCKS.campaigns },
+    { id: "funding", icon: TrendingUp, label: t("tabs.funding"), at: TAB_UNLOCKS.funding },
+    { id: "acquisitions", icon: Briefcase, label: t("tabs.acquisitions"), at: TAB_UNLOCKS.acquisitions },
+    { id: "expansion", icon: Globe2, label: t("tabs.expansion"), at: TAB_UNLOCKS.expansion },
+    { id: "achievements", icon: Award, label: t("tabs.achievements"), at: TAB_UNLOCKS.achievements },
+    { id: "prestige", icon: Crown, label: t("tabs.prestige"), dot: state?.prestige?.available_gain > 0, at: (state?.prestige?.total_prestiges || 0) > 0 ? 0 : TAB_UNLOCKS.prestige },
+    { id: "leaderboard", icon: Trophy, label: t("tabs.leaderboard"), at: TAB_UNLOCKS.leaderboard },
+    ...(user && !user.is_guest ? [{ id: "transfer", icon: SendHorizontal, label: t("tabs.transfer"), at: TAB_UNLOCKS.transfer }] : []),
+    ...(IS_CRAZYGAMES ? [{ id: "profile", icon: User, label: t("tabs.profile"), at: 0 }] : []),
   ];
+  const tabs = useTabUnlocks(allTabs.filter((x) => total >= x.at), !!state, tab);
 
   if (loading && !state) {
     return (
@@ -57,6 +62,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
         <div className="flex flex-col items-center gap-4">
           <Loader2 className="h-10 w-10 animate-spin text-primary" />
           <p className="text-muted-foreground">{t("game.loading")}</p>
+          <SlowHint />
         </div>
       </div>
     );
@@ -94,6 +100,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
         <div className="flex items-center gap-3 sm:gap-5">
           <HudStat value={`+${formatRate(state.click_power)}`} label={t("hud.perClick")} kind="click" />
           <HudStat value={`+${formatRate(state.passive_income)}/s`} label={t("hud.perSecond")} kind="passive" />
+          {IS_CRAZYGAMES && <LanguageToggle />}
           {toggleSound && (
             <button onClick={toggleSound} className="rounded-lg p-2 hover:bg-muted" aria-label={soundEnabled ? t("common.soundOff") : t("common.soundOn")}>
               {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
@@ -111,11 +118,11 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
 
         <section className="game-panel">
           <nav className="game-tabs" role="tablist">
-            {tabs.map(({ id, icon: Icon, label, dot }) => (
+            {tabs.map(({ id, icon: Icon, label, dot, isNew }) => (
               <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`game-tab ${tab === id ? "game-tab--active" : ""}`}>
                 <Icon className="h-4 w-4" />
                 <span className="hidden sm:inline">{label}</span>
-                {dot && <span className="game-tab__dot" />}
+                {isNew ? <span className="game-tab__new">{t("tabs.new")}</span> : dot && <span className="game-tab__dot" />}
               </button>
             ))}
           </nav>
@@ -147,6 +154,69 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
   );
 }
 
+/** Lifetime users needed before each tab shows up. */
+const TAB_UNLOCKS = {
+  achievements: 1,
+  campaigns: 250,
+  leaderboard: 1_000,
+  funding: 20_000,
+  acquisitions: 50_000,
+  transfer: 1_000_000,
+  expansion: 5_000_000,
+  prestige: 100_000_000,
+};
+const SEEN_KEY = "ryv_seen_tabs";
+
+function readSeen() {
+  try {
+    const raw = window.localStorage.getItem(SEEN_KEY);
+    return raw ? new Set(JSON.parse(raw)) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Marks tabs that just appeared as "new" (badge until opened) and announces
+ * them once. Tabs already visible the first time are considered seen.
+ */
+function useTabUnlocks(visible, ready, current) {
+  const { t } = useTranslation();
+  const [seen, setSeen] = useState(() => readSeen());
+  const ids = visible.map((x) => x.id).join(",");
+
+  useEffect(() => {
+    if (!ready) return;
+    const list = ids.split(",");
+    if (seen === null) {
+      setSeen(new Set(list)); // first run: nothing is "new"
+      return;
+    }
+    const fresh = list.filter((id) => !seen.has(id) && id !== current);
+    const announced = window.__ryvAnnounced || (window.__ryvAnnounced = new Set());
+    fresh.forEach((id) => {
+      if (announced.has(id)) return;
+      announced.add(id);
+      toast(t("tabs.unlocked", { name: t(`tabs.${id}`) }));
+    });
+  }, [ids, ready, seen, current, t]);
+
+  // opening a tab marks it as seen
+  useEffect(() => {
+    if (!ready || seen === null || seen.has(current)) return;
+    setSeen((prev) => new Set([...(prev || []), current]));
+  }, [current, ready, seen]);
+
+  useEffect(() => {
+    if (seen === null) return;
+    try {
+      window.localStorage.setItem(SEEN_KEY, JSON.stringify([...seen]));
+    } catch (_) {}
+  }, [seen]);
+
+  return visible.map((x) => ({ ...x, isNew: seen !== null && !seen.has(x.id) && x.id !== current }));
+}
+
 /** True once at least one campaign is finished (ticks locally between syncs). */
 function useCampaignsReady(summary) {
   const readyAt = summary?.next_ready_in != null ? (summary._at || 0) + summary.next_ready_in * 1000 : null;
@@ -160,6 +230,27 @@ function useCampaignsReady(summary) {
   }, [readyAt]);
   if (!summary) return false;
   return summary.ready > 0 || (readyAt != null && Date.now() >= readyAt);
+}
+
+/** EN/FR switch inside the game (the CrazyGames build has no site navbar). */
+function LanguageToggle() {
+  const { i18n } = useTranslation();
+  const next = (i18n.language || "en").startsWith("fr") ? "en" : "fr";
+  return (
+    <button
+      onClick={() => {
+        i18n.changeLanguage(next);
+        try {
+          window.localStorage.setItem("i18nextLng", next);
+        } catch (_) {}
+      }}
+      className="rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-muted"
+      aria-label={next === "fr" ? "Passer en français" : "Switch to English"}
+      data-testid="language-toggle"
+    >
+      {next.toUpperCase()}
+    </button>
+  );
 }
 
 function HudStat({ value, label, kind }) {
@@ -225,8 +316,10 @@ function Clicker({ engine, frenzy }) {
   const [pressed, setPressed] = useState(false);
   const idRef = useRef(0);
 
+  const [hintDone, setHintDone] = useState(false);
   const onClick = useCallback(
     (e) => {
+      setHintDone(true);
       const gained = engine.click();
       const rect = ref.current?.getBoundingClientRect();
       const x = e && e.clientX && rect ? e.clientX - rect.left : (rect?.width || 200) / 2 + (Math.random() - 0.5) * 60;
@@ -252,8 +345,10 @@ function Clicker({ engine, frenzy }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClick]);
 
+  const showHint = !hintDone && (engine.state?.total_clicks || 0) === 0;
   return (
     <div className="clicker-zone" ref={ref}>
+      {showHint && <div className="coach-hint">{t("onboarding.tapHint")}</div>}
       <button
         onPointerDown={(e) => {
           e.preventDefault(); // instant on touch: no 300 ms delay, no double-tap zoom

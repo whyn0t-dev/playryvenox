@@ -446,6 +446,30 @@
     background: hsl(var(--click));
     box-shadow: 0 0 0 2px hsl(var(--card));
 }
+.game-tab__new {
+    position: absolute; top: -4px; right: -2px;
+    padding: 0 0.35rem; border-radius: 999px;
+    font-size: 0.58rem; font-weight: 800; line-height: 1rem; letter-spacing: 0.04em;
+    background: hsl(var(--click)); color: #fff;
+    box-shadow: 0 0 0 2px hsl(var(--card));
+}
+/* first-minute coach mark above the big button */
+.coach-hint {
+    position: absolute; left: 50%; top: -0.4rem; z-index: 3;
+    transform: translate(-50%, -100%);
+    white-space: nowrap;
+    padding: 0.35rem 0.8rem; border-radius: 999px;
+    background: #FF6E9A; color: #fff; font-weight: 800; font-size: 0.85rem;
+    box-shadow: 0 8px 20px hsl(244 60% 8% / 0.5);
+    animation: coach-bounce 1.1s ease-in-out infinite;
+    pointer-events: none;
+}
+.coach-hint::after {
+    content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%);
+    border: 7px solid transparent; border-bottom: 0; border-top-color: #FF6E9A;
+}
+@keyframes coach-bounce { 0%, 100% { margin-top: 0; } 50% { margin-top: -6px; } }
+@media (prefers-reduced-motion: reduce) { .coach-hint { animation: none; } }
 .game-panel-content {
     flex: 1;
     min-height: 0;

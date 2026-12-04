@@ -124,7 +124,16 @@ export function AuthProvider({ children }) {
       try {
         if (IS_CRAZYGAMES) {
           // CrazyGames: automatic login (account or guest), never an email form.
-          await startPlatformSession();
+          // Retried a few times: the first request may hit a waking server.
+          for (let attempt = 0; ; attempt++) {
+            try {
+              await startPlatformSession();
+              break;
+            } catch (err) {
+              if (attempt >= 3 || cancelled || (err.response && err.response.status < 500)) throw err;
+              await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+            }
+          }
           unsubscribe = await onCrazyGamesAuthChange(() => {
             // Player logged in on CrazyGames mid-game: link the guest progress.
             refreshPlatformSession().catch(console.error);

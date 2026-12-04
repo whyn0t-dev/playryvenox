@@ -193,7 +193,7 @@
     "game.transfer.errors.invalidAmount": "Please enter a valid amount",
     "game.transfer.errors.notEnoughUsers": "You do not have enough users",
     "game.transfer.errors.failed": "Transfer failed",
-    "game.clicker.launch": "Launch",
+    "game.clicker.launch": "Grow!",
     "game.clicker.campaign": "CAMPAIGN",
     "game.clicker.help": "Click to acquire users",
     "game.clicker.passiveEarning": "Earning {{amount}}/sec automatically",
@@ -724,8 +724,8 @@
     "common.soundOn": "Turn sound on",
     "common.soundOff": "Turn sound off",
     "game.usersUnit": "users",
-    "game.clicker.sub": "a campaign",
-    "game.clicker.aria": "Launch a campaign (click, Space or Enter)",
+    "game.clicker.sub": "tap for users",
+    "game.clicker.aria": "Get users (click, Space or Enter)",
     "game.transfer.intro": "Send users to another founder. A fee applies.",
     "stages.garage": "Garage startup",
     "stages.coworking": "Coworking desk",
@@ -910,5 +910,11 @@
     "achievements.items.seed_funded.name": "First investors",
     "achievements.items.seed_funded.desc": "Raise your seed round",
     "achievements.items.unicorn_ipo.name": "Ring the bell",
-    "achievements.items.unicorn_ipo.desc": "Raise all {{target}} rounds up to the IPO"
+    "achievements.items.unicorn_ipo.desc": "Raise all {{target}} rounds up to the IPO",
+    "tabs.new": "NEW",
+    "tabs.unlocked": "New tab unlocked: {{name}}",
+    "common.slowServer": "Starting the game server, this can take a few seconds…",
+    "onboarding.tapHint": "Tap to get your first users!",
+    "onboarding.upgradesTitle": "Spend your users on upgrades",
+    "onboarding.upgradesText": "Landing page = more users per tap. Intern = users every second, even when you're away."
 }

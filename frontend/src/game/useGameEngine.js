@@ -76,7 +76,8 @@ export default function useGameEngine() {
     base.current = { ...base.current, users, at: Date.now(), ...patch };
   };
 
-  const fetchState = useCallback(async () => {
+  const fetchState = useCallback(async (opts) => {
+    const silent = !!(opts && opts.silent === true);
     try {
       const { data } = await api.get("/game/state");
       setState(data.campaigns ? { ...data, campaigns: { ...data.campaigns, _at: Date.now() } } : data);
@@ -88,13 +89,14 @@ export default function useGameEngine() {
         if (data.welcome_back) setWelcomeBack(data.welcome_back);
       }
       announceAchievements(data.achievements_unlocked);
+      setLoading(false);
       return data;
     } catch (e) {
+      if (silent) return null; // a retry follows: keep the loader on screen
       setError(e);
       if (e.response?.status !== 401) toast.error(t("game.errors.syncFailed"));
-      return null;
-    } finally {
       setLoading(false);
+      return null;
     }
   }, [t, announceAchievements]);
 
@@ -130,11 +132,17 @@ export default function useGameEngine() {
   // boot + polling + batching
   useEffect(() => {
     let alive = true;
-    fetchState().then(() => {
+    (async () => {
+      // first load: retry quietly a few times (the server may be waking up)
+      for (let attempt = 0; attempt < 4 && alive; attempt++) {
+        const last = attempt === 3;
+        if (await fetchState({ silent: !last })) break;
+        if (!last) await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+      }
       if (!alive) return;
       loadingStop();
       gameplayStart();
-    });
+    })();
     const flushId = setInterval(flush, FLUSH_MS);
     const pollId = setInterval(() => {
       if (document.visibilityState === "visible") fetchState();
