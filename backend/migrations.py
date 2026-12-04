@@ -94,6 +94,17 @@ STATEMENTS = [
        FROM (SELECT user_id, COUNT(*) AS n FROM base_buildings
              WHERE building_type <> 'core' GROUP BY user_id) b
        WHERE b.user_id = ps.user_id AND NOT ps.base_converted""",
+    # --- 004: startup acquisitions -----------------------------------------
+    """CREATE TABLE IF NOT EXISTS player_acquisitions (
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        startup_id VARCHAR(50) NOT NULL,
+        level INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, startup_id)
+    )""",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS campaign_bonus DOUBLE PRECISION NOT NULL DEFAULT 0",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS viral_bonus DOUBLE PRECISION NOT NULL DEFAULT 0",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS frenzy_bonus DOUBLE PRECISION NOT NULL DEFAULT 0",
+    "ALTER TABLE player_stats ADD COLUMN IF NOT EXISTS daily_bonus DOUBLE PRECISION NOT NULL DEFAULT 0",
 ]
 # Existing players are moved to the new economy lazily: their cached
 # multipliers are NULL after this migration, which makes the next request

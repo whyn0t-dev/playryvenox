@@ -15,7 +15,7 @@ from sqlalchemy import delete, func, update
 from database import get_db
 from dependencies import get_current_user, sanitize_username, unique_username
 from rate_limits import ip_key, limiter
-from models import BaseBuilding, BaseStats, PlayerAchievement, PlayerCampaign, PlayerStats, PlayerUpgrade, User
+from models import BaseBuilding, BaseStats, PlayerAchievement, PlayerAcquisition, PlayerCampaign, PlayerStats, PlayerUpgrade, User
 from security import (
     CrazyGamesTokenError,
     hash_secret,
@@ -166,7 +166,7 @@ async def crazygames_session(
 
 
 # Progress tables keyed by user_id that move with a guest's progress.
-_PROGRESS_TABLES = (PlayerStats, PlayerUpgrade, PlayerAchievement, PlayerCampaign, BaseBuilding, BaseStats)
+_PROGRESS_TABLES = (PlayerStats, PlayerUpgrade, PlayerAchievement, PlayerAcquisition, PlayerCampaign, BaseBuilding, BaseStats)
 FRESH_ACCOUNT_MAX_TOTAL = 1_000
 
 

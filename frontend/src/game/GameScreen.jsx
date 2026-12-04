@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
-  Award, Building2, Crown, Flame, Gift, Loader2, Megaphone, Radio, ShoppingCart, SendHorizontal, Trophy, User, Volume2, VolumeX,
+  Award, Briefcase, Building2, Crown, Flame, Gift, Loader2, Megaphone, Radio, ShoppingCart, SendHorizontal, Trophy, User, Volume2, VolumeX,
 } from "lucide-react";
 import DailyBonus from "../components/DailyBonus";
 import { useAuth } from "../contexts/AuthContext";
@@ -10,6 +10,7 @@ import { api } from "../lib/api";
 import { IS_CRAZYGAMES, capabilities, happytime, onAdStateChange, showCrazyGamesLogin, showRewardedAd } from "../platform/platform";
 import useGameEngine from "./useGameEngine";
 import { AchievementsPanel, LeaderboardPanel, PrestigePanel, TransferPanel, UpgradesPanel } from "./Panels";
+import AcquisitionsPanel from "./AcquisitionsPanel";
 import CampaignsPanel from "./CampaignsPanel";
 import CompanySkyline from "./CompanySkyline";
 import { stageFor } from "./stages";
@@ -38,6 +39,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
   const tabs = [
     { id: "upgrades", icon: ShoppingCart, label: t("tabs.upgrades"), dot: anyAffordable && tab !== "upgrades" },
     { id: "campaigns", icon: Radio, label: t("tabs.campaigns"), dot: campaignsReady && tab !== "campaigns" },
+    { id: "acquisitions", icon: Briefcase, label: t("tabs.acquisitions") },
     { id: "achievements", icon: Award, label: t("tabs.achievements") },
     { id: "prestige", icon: Crown, label: t("tabs.prestige"), dot: state?.prestige?.available_gain > 0 },
     { id: "leaderboard", icon: Trophy, label: t("tabs.leaderboard") },
@@ -118,6 +120,7 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
               <UpgradesPanel upgrades={state.upgrades} users={displayUsers} buying={engine.buying} onBuy={engine.buyUpgrade} growth={state.economy?.cost_growth} />
             )}
             {tab === "campaigns" && <CampaignsPanel engine={engine} users={displayUsers} />}
+            {tab === "acquisitions" && <AcquisitionsPanel engine={engine} users={displayUsers} />}
             {tab === "achievements" && <AchievementsPanel refreshKey={achKey} />}
             {tab === "prestige" && (
               <PrestigePanel prestige={state.prestige} total={state.total_users_generated} onPrestige={engine.prestige} runningCampaigns={state.campaigns?.running || 0} />

@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.cors import CORSMiddleware
 
+from acquisitions import acquisition_router
 from campaigns import campaign_router, campaign_summary, cancel_all_campaigns
 from database import AsyncSessionLocal, Base, engine, get_db
 from dependencies import get_current_user, supabase
@@ -57,6 +58,7 @@ from game_logic import (
     prestige_gain,
     prestige_multiplier,
     recalculate_player_stats,
+    reset_acquisitions,
     reset_upgrades,
     utc_now,
 )
@@ -66,6 +68,7 @@ from models import (
     BaseBuilding,
     BaseStats,
     PlayerAchievement,
+    PlayerAcquisition,
     PlayerCampaign,
     PlayerStats,
     PlayerUpgrade,
@@ -227,7 +230,8 @@ def calculate_daily_bonus(stats: PlayerStats, streak: int) -> int:
     """Next reward for a player whose current streak is `streak`: scales with
     production (5 min of income + 50 clicks per streak unit), x10 on day 7."""
     streak_day = min(streak + 1, MAX_STREAK_DAYS)
-    return daily_reward(effective_passive_income(stats), effective_click_power(stats), streak_day)
+    base = daily_reward(effective_passive_income(stats), effective_click_power(stats), streak_day)
+    return int(base * (1 + (stats.daily_bonus or 0)))  # loyalty app acquisition
 
 
 def get_daily_bonus_status(stats: PlayerStats) -> dict:
@@ -588,7 +592,7 @@ async def get_prestige(user: User = Depends(get_current_user), db: AsyncSession 
 async def do_prestige(
     request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    """Reset current users, upgrades and running campaigns for permanent
+    """Reset current users, upgrades, acquired startups and running campaigns for permanent
     prestige points (+10% click power and passive income each). Lifetime
     total, brand level — and therefore leaderboard rank — are kept."""
     stats, _ = await lock_stats(db, user.id)
@@ -604,6 +608,7 @@ async def do_prestige(
     stats.current_users = 0
     await reset_upgrades(db, user.id)
     await cancel_all_campaigns(db, user.id)  # their rewards were sized on the old run
+    await reset_acquisitions(db, user.id)  # startups are sold with the company
     await recalculate_player_stats(db, stats)
     await refresh_multipliers(db, stats)
     unlocked = await check_achievements(db, stats)
@@ -626,14 +631,15 @@ async def claim_viral(request: Request, user: User = Depends(get_current_user), 
     stats.last_viral_at = now
     stats.total_virals = (stats.total_virals or 0) + 1
     if secrets.randbelow(2) == 0:
+        mult = round(FRENZY_MULT + (stats.frenzy_bonus or 0), 2)  # meme studio acquisition
         stats.frenzy_until = now + timedelta(seconds=FRENZY_SECONDS)
-        stats.frenzy_mult = FRENZY_MULT
-        result = {"type": "frenzy", "mult": FRENZY_MULT, "seconds": FRENZY_SECONDS}
+        stats.frenzy_mult = mult
+        result = {"type": "frenzy", "mult": mult, "seconds": FRENZY_SECONDS}
     else:
         reward = max(
             100.0,
             effective_passive_income(stats) * VIRAL_CASH_SECONDS + effective_click_power(stats) * 40,
-        )
+        ) * (1 + (stats.viral_bonus or 0))
         stats.current_users += reward
         stats.total_users_generated += reward
         result = {"type": "cash", "reward": round(reward, 2)}
@@ -843,6 +849,7 @@ async def delete_profile(user: User = Depends(get_current_user), db: AsyncSessio
             (BaseBuilding.__table__, BaseBuilding.user_id == user.id),
             (BaseStats.__table__, BaseStats.user_id == user.id),
             (PlayerCampaign.__table__, PlayerCampaign.user_id == user.id),
+            (PlayerAcquisition.__table__, PlayerAcquisition.user_id == user.id),
             (PlayerUpgrade.__table__, PlayerUpgrade.user_id == user.id),
             (UserTransfer.__table__, (UserTransfer.sender_id == user.id) | (UserTransfer.recipient_id == user.id)),
             (PlayerStats.__table__, PlayerStats.user_id == user.id),
@@ -1129,6 +1136,7 @@ api_router.include_router(transfer_router)
 api_router.include_router(ads_router)
 api_router.include_router(platform_router)
 api_router.include_router(campaign_router)
+api_router.include_router(acquisition_router)
 app.include_router(api_router)
 
 

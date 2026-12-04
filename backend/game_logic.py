@@ -17,22 +17,24 @@ their inputs change, so a normal request touches a single row.
 import math
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from economy import (
+    ACQUISITIONS_BY_ID,
     BASE_OFFLINE_HOURS,
     MAX_OFFLINE_HOURS,
     PRESTIGE_BONUS_PER_POINT,
     PRESTIGE_MIN_TOTAL,
     UPGRADES,
     UPGRADES_BY_ID,
+    acquisition_bonuses,
     brand_bonuses,
     brand_level,
     upgrade_output,
 )
-from models import PlayerAchievement, PlayerStats, PlayerUpgrade
+from models import PlayerAcquisition, PlayerAchievement, PlayerStats, PlayerUpgrade
 
 # Click token bucket: a human tops out around 12-15 clicks/s. Clients send
 # batches every ~2 s, so the bucket must absorb one batch.
@@ -91,14 +93,29 @@ def offline_cap_seconds(stats: PlayerStats) -> float:
     return float(stats.offline_cap_hours or BASE_OFFLINE_HOURS) * 3600
 
 
+async def acquisition_levels(db: AsyncSession, user_id) -> dict[str, int]:
+    rows = (
+        await db.execute(
+            select(PlayerAcquisition.startup_id, PlayerAcquisition.level).where(PlayerAcquisition.user_id == user_id)
+        )
+    ).all()
+    return {sid: lvl or 0 for sid, lvl in rows}
+
+
 async def refresh_multipliers(db: AsyncSession, stats: PlayerStats) -> None:
-    """Recompute cached multipliers from prestige + brand level. No commit.
-    (Kept async so callers do not change if a bonus source needs a query.)"""
-    bonus = brand_bonuses(brand_level(stats.brand_xp or 0))
+    """Recompute cached multipliers from prestige, brand level (campaigns) and
+    acquired startups. No commit. Call it whenever one of those changes."""
+    await db.flush()
+    brand = brand_bonuses(brand_level(stats.brand_xp or 0))
+    acq = acquisition_bonuses(await acquisition_levels(db, stats.user_id))
     p = prestige_multiplier(stats)
-    stats.click_multiplier = round(p * (1 + bonus["click"]), 6)
-    stats.passive_multiplier = round(p * (1 + bonus["passive"]), 6)
-    stats.offline_cap_hours = min(MAX_OFFLINE_HOURS, BASE_OFFLINE_HOURS + bonus["offline_hours"])
+    stats.click_multiplier = round(p * (1 + brand["click"] + acq["click"]), 6)
+    stats.passive_multiplier = round(p * (1 + brand["passive"] + acq["passive"]), 6)
+    stats.offline_cap_hours = min(MAX_OFFLINE_HOURS, BASE_OFFLINE_HOURS + brand["offline_hours"] + acq["offline_hours"])
+    stats.campaign_bonus = acq["campaign"]
+    stats.viral_bonus = acq["viral"]
+    stats.frenzy_bonus = acq["frenzy_add"]
+    stats.daily_bonus = acq["daily"]
 
 
 # ------------------------------------------------------------ stats rows
@@ -239,6 +256,9 @@ ACHIEVEMENTS = [
     ("first_campaign", "campaigns", "total_campaigns", 1, 100),
     ("ad_agency", "campaigns", "total_campaigns", 100, 1_000_000),
     ("household_name", "campaigns", "brand_level", 10, 1e8),
+    ("first_acquisition", "acquisitions", "acquisitions_owned", 1, 10_000),
+    ("serial_acquirer", "acquisitions", "acquisitions_owned", 5, 5e7),
+    ("full_integration", "acquisitions", "acquisitions_maxed", 1, 1e9),
 ]
 ACHIEVEMENT_IDS = {a[0] for a in ACHIEVEMENTS}
 _CLICK_TARGETS = sorted(t for _, _, m, t, _ in ACHIEVEMENTS if m == "total_clicks")
@@ -264,6 +284,7 @@ async def achievement_metrics(db: AsyncSession, stats: PlayerStats) -> dict:
             ).where(PlayerUpgrade.user_id == stats.user_id)
         )
     ).one()
+    acq = await acquisition_levels(db, stats.user_id)
     return {
         "total_clicks": stats.total_clicks or 0,
         "total_users_generated": stats.total_users_generated or 0,
@@ -277,6 +298,10 @@ async def achievement_metrics(db: AsyncSession, stats: PlayerStats) -> dict:
         "total_virals": stats.total_virals or 0,
         "total_campaigns": stats.total_campaigns or 0,
         "brand_level": brand_level(stats.brand_xp or 0),
+        "acquisitions_owned": sum(1 for lv in acq.values() if lv > 0),
+        "acquisitions_maxed": sum(
+            1 for sid, lv in acq.items() if sid in ACQUISITIONS_BY_ID and lv >= ACQUISITIONS_BY_ID[sid]["max_level"]
+        ),
     }
 
 
@@ -331,6 +356,10 @@ async def list_achievements(db: AsyncSession, stats: PlayerStats) -> list[dict]:
 
 async def reset_upgrades(db: AsyncSession, user_id) -> None:
     await db.execute(update(PlayerUpgrade).where(PlayerUpgrade.user_id == user_id).values(level=0))
+
+
+async def reset_acquisitions(db: AsyncSession, user_id) -> None:
+    await db.execute(delete(PlayerAcquisition).where(PlayerAcquisition.user_id == user_id))
 
 
 # ------------------------------------------------------------ viral events

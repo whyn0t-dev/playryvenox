@@ -249,6 +249,62 @@ async def main():
         check("prestige cancels running campaigns, keeps brand XP", r.status_code == 200 and left == 0 and bx == 75, (r.status_code, left, bx))
         await c.post("/api/campaigns/launch", headers=nh, json={"campaign_id": "social_post"})  # left running for the delete test
 
+        # ---- startup acquisitions
+        aq = (await c.post("/api/platform/guest", json={})).json(); ah = H(aq["token"]); aid = aq["user"]["id"]
+        await c.get("/api/game/state", headers=ah)
+        r = await c.post("/api/acquisitions/buy", headers=ah, json={"startup_id": "inbox_app"})
+        check("locked startup refused", r.status_code == 400 and "locked" in r.text, r.text[:100])
+        r = await c.post("/api/acquisitions/buy", headers=ah, json={"startup_id": "nope"})
+        check("unknown startup refused", r.status_code == 400)
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set current_users=25000, total_users_generated=60000 where user_id=:u"), {"u": aid})
+        rs = await asyncio.gather(*[c.post("/api/acquisitions/buy", headers=ah, json={"startup_id": "inbox_app"}) for _ in range(6)])
+        n_ok = sum(1 for x in rs if x.status_code == 200)
+        lvl = (await sql("select level from player_acquisitions where user_id=:u and startup_id='inbox_app'", u=aid))[0][0]
+        cu = (await sql("select current_users from player_stats where user_id=:u", u=aid))[0][0]
+        check("6 parallel buyouts with funds for 1 -> exactly 1", n_ok == 1 and lvl == 1 and 0 <= cu < 25000, ([x.status_code for x in rs], lvl, cu))
+        st = (await c.get("/api/game/state", headers=ah)).json()
+        check("inbox app lv1 -> +10% click", abs(st["click_multiplier"] - 1.10) < 1e-6, st["click_multiplier"])
+        ok_ach = any(a["id"] == "first_acquisition" for x in rs if x.status_code == 200 for a in x.json()["achievements_unlocked"])
+        check("first acquisition achievement", ok_ach)
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set current_users=1e13, total_users_generated=1e11 where user_id=:u"), {"u": aid})
+        r = await c.post("/api/acquisitions/buy", headers=ah, json={"startup_id": "inbox_app"})
+        check("integration level 2 costs x3", r.status_code == 200 and r.json()["new_level"] == 2 and abs(r.json()["cost"] - 75000) < 1, r.text[:150])
+        for _ in range(5):
+            await c.post("/api/acquisitions/buy", headers=ah, json={"startup_id": "cloud_backup"})
+        r = await c.post("/api/acquisitions/buy", headers=ah, json={"startup_id": "cloud_backup"})
+        check("cloud backup capped at level 5", r.status_code == 400 and "max" in r.text, r.text[:100])
+        for sid in ("crm_saas", "meme_studio", "ad_network", "loyalty_app", "social_network"):
+            await c.post("/api/acquisitions/buy", headers=ah, json={"startup_id": sid})
+        st = (await c.get("/api/game/state", headers=ah)).json()
+        check("bonuses stack: click +20%+15%, /s +10%+15%, offline 8+5 h",
+              abs(st["click_multiplier"] - 1.35) < 1e-6 and abs(st["passive_multiplier"] - 1.25) < 1e-6 and st["offline_cap_hours"] == 13,
+              (st["click_multiplier"], st["passive_multiplier"], st["offline_cap_hours"]))
+        cs = (await c.get("/api/campaigns/state", headers=ah)).json()
+        so = next(x for x in cs["catalog"] if x["id"] == "social_post")
+        check("ad network: campaign reward +8%", abs(so["reward"] / so["cost"] - 2.5 * 1.08) < 1e-3, so)
+        ds = (await c.get("/api/daily/status", headers=ah)).json()
+        expected_daily = int(int(max(100, st["passive_income"] * 300 + st["click_power"] * 50)) * 1.2)
+        check("loyalty app: daily bonus +20%", abs(ds["next_reward"] - expected_daily) <= 2, (ds["next_reward"], expected_daily))
+        async with engine.begin() as conn:
+            await conn.execute(text("update player_stats set last_viral_at=null where user_id=:u"), {"u": aid})
+        vr = (await c.post("/api/game/viral", headers=ah)).json()
+        if vr["type"] == "frenzy":
+            check("meme studio: frenzy x7.5", vr["mult"] == 7.5, vr)
+        else:
+            base_v = max(100.0, st["passive_income"] * 120 + st["click_power"] * 40)
+            check("meme studio: viral cash +25%", abs(vr["reward"] / base_v - 1.25) < 0.01, (vr, base_v))
+        r = await c.post("/api/game/prestige", headers=ah)
+        left = (await sql("select count(*) from player_acquisitions where user_id=:u", u=aid))[0][0]
+        st = (await c.get("/api/game/state", headers=ah)).json()
+        check("prestige sells startups, bonuses gone", r.status_code == 200 and left == 0 and st["offline_cap_hours"] == 8
+              and abs(st["click_multiplier"] - st["prestige"]["multiplier"]) < 0.01, (r.status_code, left, st["offline_cap_hours"], st["click_multiplier"]))
+        await c.post("/api/acquisitions/buy", headers=ah, json={"startup_id": "inbox_app"})
+        r = await c.delete("/api/profile", headers=ah)
+        left = (await sql("select count(*) from player_acquisitions where user_id=:u", u=aid))[0][0]
+        check("delete account with acquisitions", r.status_code == 204 and left == 0, (r.status_code, left))
+
         # ---- CrazyGames
         r = await c.post("/api/platform/crazygames", json={"cg_token": cg_token("cgUser1"), "guest_token": g["guest_token"]})
         cg = r.json()

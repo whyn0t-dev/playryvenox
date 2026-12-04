@@ -51,6 +51,12 @@ def current_rate(stats: PlayerStats) -> float:
     return campaign_rate(effective_passive_income(stats), effective_click_power(stats))
 
 
+def price_for(stats: PlayerStats, campaign: dict) -> tuple[float, float]:
+    """(cost, reward) right now, including the ad network bonus on rewards."""
+    cost, reward = campaign_price(campaign, current_rate(stats))
+    return cost, round(reward * (1 + (stats.campaign_bonus or 0)), 2)
+
+
 def brand_payload(stats: PlayerStats) -> dict:
     xp = stats.brand_xp or 0
     level = brand_level(xp)
@@ -93,13 +99,12 @@ async def running_campaigns(db: AsyncSession, user_id) -> list[PlayerCampaign]:
 
 def state_payload(stats: PlayerStats, rows: list[PlayerCampaign]) -> dict:
     now = utc_now()
-    rate = current_rate(stats)
     total = stats.total_users_generated or 0
     users = stats.current_users or 0
     slots = brand_bonuses(brand_level(stats.brand_xp or 0))["slots"]
     catalog = []
     for c in CAMPAIGNS:
-        cost, reward = campaign_price(c, rate)
+        cost, reward = price_for(stats, c)
         catalog.append({
             "id": c["id"],
             "duration": c["duration"],
@@ -166,7 +171,7 @@ async def launch_campaign(
         free = next((s for s in range(slots) if s not in used), None)
         if free is None:
             refuse("No free campaign slot")
-        cost, reward = campaign_price(campaign, current_rate(stats))
+        cost, reward = price_for(stats, campaign)
         if (stats.current_users or 0) < cost:
             refuse(f"Not enough users. Need {cost:.0f}, have {stats.current_users:.0f}")
     except HTTPException:

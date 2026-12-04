@@ -307,6 +307,42 @@ export default function useGameEngine() {
     }
   }, [settle, fetchState, t, announceAchievements]);
 
+  /** Startups: buyout / integration level. Bonuses change multipliers. */
+  const buyAcquisition = useCallback(
+    async (startupId) => {
+      try {
+        await settle();
+        const { data } = await api.post("/acquisitions/buy", { startup_id: startupId });
+        setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
+        setState((s) =>
+          s
+            ? {
+                ...s,
+                current_users: data.current_users,
+                click_power: data.click_power,
+                passive_income: data.passive_income,
+                offline_cap_hours: data.offline_cap_hours,
+              }
+            : s
+        );
+        sfx.milestone();
+        toast.success(
+          t(data.new_level === 1 ? "acquisitions.boughtToast" : "acquisitions.levelToast", {
+            name: t(`acquisitions.items.${startupId}.name`),
+            level: data.new_level,
+          })
+        );
+        announceAchievements(data.achievements_unlocked);
+        return data;
+      } catch (e) {
+        sfx.error();
+        toast.error(formatApiErrorDetail(e.response?.data?.detail) || t("acquisitions.errors.buy"));
+        return null;
+      }
+    },
+    [settle, t, announceAchievements]
+  );
+
   /** Apply a reward computed by the server (ad boost, daily bonus…). */
   const applyServerUsers = useCallback((current) => {
     if (typeof current === "number") setBase(current);
@@ -327,6 +363,7 @@ export default function useGameEngine() {
     claimViral,
     launchCampaign,
     collectCampaigns,
+    buyAcquisition,
     refresh: fetchState,
     applyServerUsers,
   };

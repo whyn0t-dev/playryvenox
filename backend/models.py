@@ -108,6 +108,12 @@ class PlayerStats(Base):
     total_campaigns = Column(Integer, nullable=False, default=0)
     base_converted = Column(Boolean, nullable=False, default=False)
 
+    # Cached bonuses from acquired startups (see game_logic.refresh_multipliers)
+    campaign_bonus = Column(Float, nullable=False, default=0)
+    viral_bonus = Column(Float, nullable=False, default=0)
+    frenzy_bonus = Column(Float, nullable=False, default=0)
+    daily_bonus = Column(Float, nullable=False, default=0)
+
     user = relationship("User", back_populates="player_stats")
 
 
@@ -214,6 +220,19 @@ class PlayerCampaign(Base):
     xp = Column(Integer, nullable=False)
 
     __table_args__ = (PrimaryKeyConstraint("user_id", "slot"),)
+
+
+class PlayerAcquisition(Base):
+    """A startup the player bought out, and its integration level (current run)."""
+    __tablename__ = "player_acquisitions"
+
+    user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    startup_id = Column(String(50), nullable=False)
+    level = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (PrimaryKeyConstraint("user_id", "startup_id"),)
 
 
 # Legacy 3D base (replaced by campaigns). Tables are kept so no data is lost.

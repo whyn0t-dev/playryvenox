@@ -137,6 +137,53 @@ def campaign_price(campaign: dict, rate: float) -> tuple[float, float]:
     return round(campaign["cost_seconds"] * rate, 2), round(campaign["reward_seconds"] * rate, 2)
 
 
+# ---------------------------------------------------------------- acquisitions
+# Startups to buy out, then integrate level by level (price x3 per level).
+# Each one boosts a different part of the game. They are part of the current
+# run: prestige sells them with the rest of the company.
+# effect: click/passive/all (+x per level to that multiplier), campaign
+# (+x campaign rewards), viral (+x viral cash, +frenzy_add to the frenzy
+# multiplier), offline (+x hours), daily (+x daily bonus).
+ACQUISITION_COST_GROWTH = 3.0
+ACQUISITIONS = [
+    {"id": "inbox_app", "effect": "click", "per_level": 0.10, "max_level": 10, "base_cost": 25_000, "unlock_total": 50_000},
+    {"id": "crm_saas", "effect": "passive", "per_level": 0.10, "max_level": 10, "base_cost": 150_000, "unlock_total": 250_000},
+    {"id": "meme_studio", "effect": "viral", "per_level": 0.25, "frenzy_add": 0.5, "max_level": 10, "base_cost": 400_000, "unlock_total": 1_000_000},
+    {"id": "ad_network", "effect": "campaign", "per_level": 0.08, "max_level": 10, "base_cost": 2_000_000, "unlock_total": 5_000_000},
+    {"id": "cloud_backup", "effect": "offline", "per_level": 1, "max_level": 5, "base_cost": 10_000_000, "unlock_total": 25_000_000},
+    {"id": "loyalty_app", "effect": "daily", "per_level": 0.20, "max_level": 10, "base_cost": 40_000_000, "unlock_total": 100_000_000},
+    {"id": "ai_lab", "effect": "all", "per_level": 0.06, "max_level": 10, "base_cost": 300_000_000, "unlock_total": 750_000_000},
+    {"id": "social_network", "effect": "all", "per_level": 0.15, "max_level": 10, "base_cost": 2e10, "unlock_total": 5e10},
+]
+ACQUISITIONS_BY_ID = {a["id"]: a for a in ACQUISITIONS}
+
+
+def acquisition_cost(acq: dict, level: int) -> float:
+    """Price of the next level (level 0 -> 1 is the buyout)."""
+    return round(acq["base_cost"] * ACQUISITION_COST_GROWTH ** level, 2)
+
+
+def acquisition_bonuses(levels: dict[str, int]) -> dict:
+    out = {"click": 0.0, "passive": 0.0, "campaign": 0.0, "viral": 0.0, "frenzy_add": 0.0, "offline_hours": 0, "daily": 0.0}
+    for acq_id, level in levels.items():
+        a = ACQUISITIONS_BY_ID.get(acq_id)
+        if not a or level <= 0:
+            continue
+        level = min(level, a["max_level"])
+        e, v = a["effect"], a["per_level"] * level
+        if e == "all":
+            out["click"] += v
+            out["passive"] += v
+        elif e == "offline":
+            out["offline_hours"] += int(v)
+        elif e == "viral":
+            out["viral"] += v
+            out["frenzy_add"] += a["frenzy_add"] * level
+        else:
+            out[e] += v
+    return {k: round(v, 6) if isinstance(v, float) else v for k, v in out.items()}
+
+
 # ---------------------------------------------------------------- daily
 DAILY_STREAK_MULTIPLIERS = {1: 1.0, 2: 1.5, 3: 2.0, 4: 3.0, 5: 4.0, 6: 5.0, 7: 10.0}
 DAILY_BASE_REWARD = 100
