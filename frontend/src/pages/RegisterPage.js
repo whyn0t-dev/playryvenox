@@ -7,6 +7,7 @@ import { Label } from '../components/ui/label';
 import { toast } from 'sonner';
 import { UserPlus, Mail, Lock, User, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useTranslation } from "react-i18next";
+import Seo from "../components/Seo";
 
 export default function RegisterPage() {
     const { t } = useTranslation();
@@ -93,6 +94,7 @@ export default function RegisterPage() {
 
     return (
         <div className="min-h-screen flex items-center justify-center py-12 px-4">
+          <Seo page="/register" />
             <div className="auth-form w-full fade-in" data-testid="register-form">
                 <div className="text-center mb-8">
                     <div className="inline-flex items-center justify-center w-16 h-16 bg-primary/10 border border-primary/30 mb-4">

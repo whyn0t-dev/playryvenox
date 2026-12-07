@@ -7,6 +7,7 @@ import { Label } from '../components/ui/label';
 import { toast } from 'sonner';
 import { LogIn, Mail, Lock, Loader2, AlertCircle } from 'lucide-react';
 import { useTranslation } from "react-i18next";
+import Seo from "../components/Seo";
 
 export default function LoginPage() {
     const { t } = useTranslation();
@@ -55,6 +56,7 @@ export default function LoginPage() {
 
     return (
         <div className="min-h-screen flex items-center justify-center py-12 px-4">
+          <Seo page="/login" />
             <div className="auth-form w-full fade-in" data-testid="login-form">
                 <div className="text-center mb-8">
                     <div className="inline-flex items-center justify-center w-16 h-16 bg-primary/10 border border-primary/30 mb-4">

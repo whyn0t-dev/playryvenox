@@ -65,7 +65,7 @@
   },
   "scripts": {
     "start": "craco start",
-    "build": "craco build",
+    "build": "craco build && node scripts/prerender-seo.js",
     "test": "craco test",
     "build:crazygames": "node scripts/build-crazygames.js"
   },

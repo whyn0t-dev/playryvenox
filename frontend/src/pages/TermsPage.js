@@ -1,11 +1,13 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
+import Seo from "../components/Seo";
 
 export default function TermsPage() {
   const { t } = useTranslation();
 
   return (
     <div className="min-h-screen text-foreground px-6 py-16">
+      <Seo page="/terms" />
       <div className="max-w-5xl mx-auto space-y-10">
         <header className="space-y-5">
           <p className="text-sm uppercase tracking-[0.3em] text-zinc-400">

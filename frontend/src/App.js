@@ -21,6 +21,7 @@ import HowToPlay from "./pages/HowToPlay";
 import PrivacyPolicyPage from "./pages/PrivacyPolicyPage";
 import TermsPage from "./pages/TermsPage";
 import LegalNoticePage from "./pages/LegalNoticePage";
+import NotFoundPage from "./pages/NotFoundPage";
 import Footer from "./components/Footer";
 
 import AdBanner from "./components/AdBanner";
@@ -67,6 +68,11 @@ function WebApp({ soundEnabled, toggleSound }) {
           <Route path="/base" element={<Navigate to="/game" replace />} />
           <Route path="/game" element={<ProtectedRoute><GamePage soundEnabled={soundEnabled} toggleSound={toggleSound} /></ProtectedRoute>} />
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
+          {/* old sitemap addresses */}
+          <Route path="/play" element={<Navigate to="/game" replace />} />
+          <Route path="/privacy" element={<Navigate to="/privacy-policy" replace />} />
+          <Route path="/legal" element={<Navigate to="/legal-notice" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
         </Suspense>
       </main>

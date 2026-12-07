@@ -1,22 +1,13 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Helmet } from "react-helmet-async";
+import Seo from "../components/Seo";
 
 export default function AboutPage() {
   const { t } = useTranslation();
 
   return (
     <>
-      <Helmet>
-        <title>About – Ryvenox</title>
-        <meta name="description" content="Discover Ryvenox, a fast-paced online strategy game. Learn about our vision, concept, and what makes Ryvenox unique." />
-        <meta name="robots" content="index, follow" />
-        <link rel="canonical" href="https://playryvenox.com/about" />
-        <meta property="og:title" content="About – Ryvenox" />
-        <meta property="og:description" content="Discover Ryvenox, a fast-paced online strategy game. Learn about our vision, concept, and what makes Ryvenox unique." />
-        <meta property="og:url" content="https://playryvenox.com/about" />
-        <meta property="og:type" content="website" />
-      </Helmet>
+      <Seo page="/about" />
 
       <main className="min-h-screen text-foreground px-6 py-16">
         <div className="max-w-5xl mx-auto space-y-12">

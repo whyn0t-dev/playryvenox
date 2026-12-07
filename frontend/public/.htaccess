@@ -1,8 +1,35 @@
+# playryvenox.com (Apache) — React single-page app with prerendered SEO pages
+# (scripts/prerender-seo.js writes leaderboard.html, faq.html, … and 404.html)
+
+ErrorDocument 404 /404.html
+
 RewriteEngine On
 
-# Ne pas toucher aux fichiers existants
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
+# Old addresses (previous sitemap) → current pages
+RewriteRule ^play/?$ /game [R=301,L]
+RewriteRule ^privacy/?$ /privacy-policy [R=301,L]
+RewriteRule ^legal/?$ /legal-notice [R=301,L]
+RewriteRule ^base/?$ /game [R=301,L]
 
-# Redirection vers index.html
-RewriteRule ^ index.html [L]
+# The .html files are an implementation detail: /faq.html → /faq, /index.html → /
+RewriteCond %{THE_REQUEST} \s/index\.html[\s?] [NC]
+RewriteRule ^ / [R=301,L]
+RewriteCond %{THE_REQUEST} \s/([a-z0-9-]+)\.html[\s?] [NC]
+RewriteRule ^ /%1 [R=301,L]
+
+# No trailing slash: /faq/ → /faq
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.+)/$ /$1 [R=301,L]
+
+# Real files (JS, CSS, images, sitemap.xml…) are served as they are
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^ - [L]
+
+# Prerendered pages: /faq → faq.html
+RewriteCond %{REQUEST_FILENAME}.html -f
+RewriteRule ^([a-z0-9-]+)$ /$1.html [L]
+
+# Email confirmation link (prerendered as auth/confirm.html, noindex)
+RewriteRule ^auth/confirm$ /auth/confirm.html [L]
+
+# Anything else does not exist: Apache answers 404 with /404.html (noindex)

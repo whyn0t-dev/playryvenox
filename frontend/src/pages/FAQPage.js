@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Helmet } from "react-helmet-async";
+import Seo from "../components/Seo";
 
 export default function FAQPage() {
   const { t } = useTranslation();
@@ -42,16 +42,7 @@ export default function FAQPage() {
 
   return (
     <>
-      <Helmet>
-        <title>FAQ – Ryvenox</title>
-        <meta name="description" content="Frequently asked questions about Ryvenox. Find answers about gameplay, rules, scoring, and how to get started." />
-        <meta name="robots" content="index, follow" />
-        <link rel="canonical" href="https://playryvenox.com/faq" />
-        <meta property="og:title" content="FAQ – Ryvenox" />
-        <meta property="og:description" content="Frequently asked questions about Ryvenox. Find answers about gameplay, rules, scoring, and how to get started." />
-        <meta property="og:url" content="https://playryvenox.com/faq" />
-        <meta property="og:type" content="website" />
-      </Helmet>
+      <Seo page="/faq" />
 
       <main className="min-h-screen text-foreground px-6 py-16">
         <div className="max-w-4xl mx-auto space-y-12">

@@ -4,6 +4,7 @@ import { Trophy, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useTranslation } from "react-i18next";
 import { API_ROOT } from '../lib/api';
+import Seo from "../components/Seo";
 
 const API = API_ROOT;
 
@@ -80,6 +81,7 @@ export default function LeaderboardPage() {
 
   return (
     <div className="min-h-screen py-8 px-4" data-testid="leaderboard-page">
+      <Seo page="/leaderboard" />
       <div className="container mx-auto max-w-6xl">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-primary/10 border border-primary/30 mb-4">

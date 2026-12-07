@@ -1,0 +1,99 @@
+{
+  "site": "https://playryvenox.com",
+  "pages": {
+    "/": {
+      "title": "Ryvenox Empire – Free Idle Clicker Game: Build Your Startup Empire",
+      "description": "Play Ryvenox Empire for free in your browser: tap to grow your startup, hire a team, launch campaigns, raise funds, expand worldwide and climb the leaderboard.",
+      "sitemap": {
+        "changefreq": "weekly",
+        "priority": "1.0"
+      }
+    },
+    "/how-to-play": {
+      "title": "How to Play Ryvenox Empire – Beginner Guide",
+      "description": "Learn how to play Ryvenox Empire: clicks, upgrades, passive income, campaigns, acquisitions, funding rounds, world expansion and prestige explained step by step.",
+      "sitemap": {
+        "changefreq": "monthly",
+        "priority": "0.8"
+      }
+    },
+    "/leaderboard": {
+      "title": "Leaderboard – Top Ryvenox Empire Players",
+      "description": "See the best Ryvenox Empire players worldwide: biggest startups, most users generated and top prestige ranks. Can you reach the top?",
+      "sitemap": {
+        "changefreq": "daily",
+        "priority": "0.8"
+      }
+    },
+    "/faq": {
+      "title": "FAQ – Ryvenox Empire",
+      "description": "Answers to common questions about Ryvenox Empire: saving progress, guest play, offline earnings, prestige, accounts and more.",
+      "sitemap": {
+        "changefreq": "monthly",
+        "priority": "0.7"
+      }
+    },
+    "/about": {
+      "title": "About Ryvenox Empire – The Startup Idle Game",
+      "description": "Discover Ryvenox Empire, a free browser idle clicker game about growing a tiny garage startup into a global tech empire.",
+      "sitemap": {
+        "changefreq": "yearly",
+        "priority": "0.5"
+      }
+    },
+    "/terms": {
+      "title": "Terms of Use – Ryvenox Empire",
+      "description": "Terms of use of the Ryvenox Empire game and website.",
+      "sitemap": {
+        "changefreq": "yearly",
+        "priority": "0.2"
+      }
+    },
+    "/privacy-policy": {
+      "title": "Privacy Policy – Ryvenox Empire",
+      "description": "How Ryvenox Empire collects, uses and protects your personal data.",
+      "sitemap": {
+        "changefreq": "yearly",
+        "priority": "0.2"
+      }
+    },
+    "/legal-notice": {
+      "title": "Legal Notice – Ryvenox Empire",
+      "description": "Legal information about the publisher and host of the Ryvenox Empire website.",
+      "sitemap": {
+        "changefreq": "yearly",
+        "priority": "0.2"
+      }
+    },
+    "/login": {
+      "title": "Log in – Ryvenox Empire",
+      "description": "Log in to your Ryvenox Empire account to continue growing your startup.",
+      "noindex": true
+    },
+    "/register": {
+      "title": "Create an account – Ryvenox Empire",
+      "description": "Create a free Ryvenox Empire account to save your progress and join the leaderboard.",
+      "noindex": true
+    },
+    "/game": {
+      "title": "Play – Ryvenox Empire",
+      "description": "Play Ryvenox Empire: tap to grow your startup, buy upgrades and climb the leaderboard.",
+      "noindex": true
+    },
+    "/profile": {
+      "title": "Profile – Ryvenox Empire",
+      "description": "Your Ryvenox Empire profile.",
+      "noindex": true
+    },
+    "404": {
+      "title": "Page not found – Ryvenox Empire",
+      "description": "This page does not exist. Go back to Ryvenox Empire and keep growing your startup.",
+      "noindex": true
+    },
+    "/auth/confirm": {
+      "title": "Confirm your email – Ryvenox Empire",
+      "description": "Confirm your Ryvenox Empire account.",
+      "noindex": true
+    }
+  }
+}

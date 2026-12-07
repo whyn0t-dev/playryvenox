@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useTranslation } from "react-i18next";
-import { Helmet } from "react-helmet-async";
+import Seo from "../components/Seo";
 import {
     Rocket,
     Users,
@@ -68,16 +68,7 @@ export default function HomePage() {
 
     return (
         <>
-            <Helmet>
-                <title>Ryvenox – Build Your Empire, Dominate the Leaderboard</title>
-                <meta name="description" content="Ryvenox is a fast-paced online strategy game. Click to grow your user base, buy upgrades, earn passive income and climb the leaderboard. Play for free now." />
-                <meta name="robots" content="index, follow" />
-                <link rel="canonical" href="https://playryvenox.com/" />
-                <meta property="og:title" content="Ryvenox – Build Your Empire, Dominate the Leaderboard" />
-                <meta property="og:description" content="Ryvenox is a fast-paced online strategy game. Click to grow your user base, buy upgrades, earn passive income and climb the leaderboard. Play for free now." />
-                <meta property="og:url" content="https://playryvenox.com/" />
-                <meta property="og:type" content="website" />
-            </Helmet>
+            <Seo page="/" />
 
             <div className="min-h-screen">
                 <section className="relative py-20 lg:py-32 overflow-hidden border-b border-border">
