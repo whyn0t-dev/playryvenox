@@ -1,11 +1,11 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
-  Award, Briefcase, Building2, Crown, Flame, Gift, Globe2, Loader2, Megaphone, Radio, ShoppingCart, SendHorizontal, TrendingUp, Trophy, User, Volume2, VolumeX,
+  Award, Briefcase, Building2, Crown, Flame, Gift, Globe2, Loader2, Megaphone, Music, Radio, ShoppingCart, SendHorizontal, TrendingUp, Trophy, User, Volume2, VolumeX,
 } from "lucide-react";
 import DailyBonus from "../components/DailyBonus";
-import SlowHint from "../components/SlowHint";
+import GameLoader from "../components/GameLoader";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../lib/api";
 import { IS_CRAZYGAMES, capabilities, happytime, onAdStateChange, onPlatformMuteChange, showCrazyGamesLogin, showRewardedAd } from "../platform/platform";
@@ -13,17 +13,28 @@ import useGameEngine from "./useGameEngine";
 import { AchievementsPanel, LeaderboardPanel, PrestigePanel, TransferPanel, UpgradesPanel } from "./Panels";
 import AcquisitionsPanel from "./AcquisitionsPanel";
 import CampaignsPanel from "./CampaignsPanel";
-import CompanySkyline from "./CompanySkyline";
+import OfficeScene from "./OfficeScene";
+import CoachHand, { finishTutorial, tutorialDone } from "./CoachHand";
 import ExpansionPanel from "./ExpansionPanel";
 import FundingPanel from "./FundingPanel";
-import { stageFor } from "./stages";
-import { setSfxEnabled } from "./sfx";
+import { STAGES, stageFor } from "./stages";
+
+const STAGE_FLOOR = STAGES.map((x) => x.at);
+import { setSfxEnabled, sfx } from "./sfx";
+import { setMusicBlocked, setMusicEnabled, setMusicIntensity } from "./music";
+import { bump, burst, confetti } from "./fx";
 import { formatDuration, formatNumber, formatRate } from "./format";
 
 // The profile screen is only downloaded when opened.
 const ProfilePage = lazy(() => import("../pages/ProfilePage"));
 
-export default function GameScreen({ soundEnabled, toggleSound }) {
+/** Remounted when the player changes (e.g. a cached guest becomes their CrazyGames account). */
+export default function GameScreen(props) {
+  const { user } = useAuth();
+  return <GameScreenInner key={user?.id || "none"} {...props} />;
+}
+
+function GameScreenInner({ soundEnabled, toggleSound }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const engine = useGameEngine();
@@ -33,10 +44,14 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
 
   // sound effects follow the sound toggle, and are muted during ads and when
   // CrazyGames asks the game to mute (game.settings.muteAudio)
+  const [musicOn, toggleMusic] = useMusicSetting();
   useEffect(() => {
     let adPlaying = false;
     let platformMuted = false;
-    const apply = () => setSfxEnabled(soundEnabled && !adPlaying && !platformMuted);
+    const apply = () => {
+      setSfxEnabled(soundEnabled && !adPlaying && !platformMuted);
+      setMusicBlocked(adPlaying || platformMuted);
+    };
     apply();
     const offAd = onAdStateChange((playing) => {
       adPlaying = playing;
@@ -70,16 +85,12 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
     ...(IS_CRAZYGAMES ? [{ id: "profile", icon: User, label: t("tabs.profile"), at: 0 }] : []),
   ];
   const tabs = useTabUnlocks(allTabs.filter((x) => total >= x.at), !!state, tab);
+  const [tapped, setTapped] = useState(false);
+  const coach = useTutorial({ state, tab, tabs, users: displayUsers, tapped });
 
   if (loading && !state) {
     return (
-      <div className="flex h-full min-h-[60vh] items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-10 w-10 animate-spin text-primary" />
-          <p className="text-muted-foreground">{t("game.loading")}</p>
-          <SlowHint />
-        </div>
-      </div>
+      <GameLoader />
     );
   }
   if (!state) {
@@ -116,6 +127,15 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
           <HudStat value={`+${formatRate(state.click_power)}`} label={t("hud.perClick")} kind="click" />
           <HudStat value={`+${formatRate(state.passive_income)}/s`} label={t("hud.perSecond")} kind="passive" />
           {IS_CRAZYGAMES && <LanguageToggle />}
+          <button
+            onClick={toggleMusic}
+            className={`rounded-lg p-2 hover:bg-muted ${musicOn ? "" : "opacity-50"}`}
+            aria-label={musicOn ? t("common.musicOff") : t("common.musicOn")}
+            aria-pressed={musicOn}
+            data-testid="music-toggle"
+          >
+            <Music className="h-4 w-4" />
+          </button>
           {toggleSound && (
             <button onClick={toggleSound} className="rounded-lg p-2 hover:bg-muted" aria-label={soundEnabled ? t("common.soundOff") : t("common.soundOn")}>
               {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
@@ -128,13 +148,13 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
 
       <div className={`game-body ${fullWidthTab ? "game-body--full" : ""}`}>
         {!fullWidthTab && (
-          <CompanyColumn engine={engine} onReward={() => setAchKey((k) => k + 1)} />
+          <CompanyColumn engine={engine} onReward={() => setAchKey((k) => k + 1)} onTap={() => setTapped(true)} />
         )}
 
         <section className="game-panel">
           <nav className="game-tabs" role="tablist">
             {tabs.map(({ id, icon: Icon, label, dot, isNew }) => (
-              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`game-tab ${tab === id ? "game-tab--active" : ""}`}>
+              <button key={id} role="tab" data-tab={id} aria-selected={tab === id} onClick={() => setTab(id)} className={`game-tab ${tab === id ? "game-tab--active" : ""}`}>
                 <Icon className="h-4 w-4" />
                 <span className="hidden sm:inline">{label}</span>
                 {isNew ? <span className="game-tab__new">{t("tabs.new")}</span> : dot && <span className="game-tab__dot" />}
@@ -164,10 +184,50 @@ export default function GameScreen({ soundEnabled, toggleSound }) {
         </section>
       </div>
 
+      {coach.step && !engine.welcomeBack && <CoachHand selector={coach.step.selector} label={coach.step.label} onSkip={coach.skip} />}
       {engine.welcomeBack && <WelcomeBack data={engine.welcomeBack} engine={engine} />}
       {IS_CRAZYGAMES && <LegalNotice />}
     </div>
   );
+}
+
+/**
+ * Played tutorial: tap the button → hire a first helper → launch a first
+ * campaign. Each step ends by doing it; "skip" ends it all.
+ */
+function useTutorial({ state, tab, tabs, users, tapped }) {
+  const { t } = useTranslation();
+  const [done, setDone] = useState(() => tutorialDone());
+  const skip = useCallback(() => {
+    finishTutorial();
+    setDone(true);
+  }, []);
+  const campaignsRunning = state?.campaigns?.running || 0;
+  useEffect(() => {
+    if (!done && campaignsRunning > 0) skip(); // last step reached
+  }, [done, campaignsRunning, skip]);
+
+  let step = null;
+  if (!done && state) {
+    const upgrades = state.upgrades || [];
+    const owned = upgrades.some((u) => u.level > 0);
+    const firstAffordable = upgrades.find((u) => u.type !== "synergy" && users >= u.cost);
+    const hasCampaigns = tabs.some((x) => x.id === "campaigns");
+    if (!tapped && (state.total_clicks || 0) < 3) {
+      step = { selector: "[data-testid='launch-campaign-btn']", label: t("coach.tap") };
+    } else if (!owned && firstAffordable) {
+      step =
+        tab === "upgrades"
+          ? { selector: `[data-testid='buy-${firstAffordable.id}-btn']`, label: t("coach.buy") }
+          : { selector: "[data-tab='upgrades']", label: t("coach.openUpgrades") };
+    } else if (owned && hasCampaigns && campaignsRunning === 0) {
+      step =
+        tab === "campaigns"
+          ? { selector: "[data-testid='launch-social_post-btn']:not([disabled])", label: t("coach.campaign") }
+          : { selector: "[data-tab='campaigns']", label: t("coach.openCampaigns") };
+    }
+  }
+  return { step, skip };
 }
 
 /** Lifetime users needed before each tab shows up. */
@@ -326,16 +386,20 @@ function HudStat({ value, label, kind }) {
 }
 
 /* ------------------------------------------------------------ company column */
-function CompanyColumn({ engine, onReward }) {
+function CompanyColumn({ engine, onReward, onTap }) {
   const { t } = useTranslation();
   const { state, displayUsers, frenzy } = engine;
   const { index, stage, next, progress } = stageFor(state.total_users_generated || 0);
-  const lit = Math.min(0.85, 0.25 + Math.log10(1 + (state.passive_income || 0)) / 10);
+  const levels = useUpgradeLevels(state.upgrades);
+  const stageUp = useStageUp(index);
+  useEffect(() => {
+    setMusicIntensity(!!frenzy);
+  }, [frenzy]);
   const frenzyLeft = frenzy ? Math.max(0, Math.ceil((frenzy.until - Date.now()) / 1000)) : 0;
 
   return (
     <section className="game-clicker">
-      <CompanySkyline stageIndex={index} towers={stage.towers} litRatio={lit} />
+      <OfficeScene stageIndex={index} levels={levels} frenzy={!!frenzy} />
       <ViralSpawner engine={engine} />
 
       <div className="company-stage">
@@ -351,7 +415,8 @@ function CompanyColumn({ engine, onReward }) {
         <div className="big-counter__unit">{t("game.usersUnit")}</div>
       </div>
 
-      <Clicker engine={engine} frenzy={!!frenzy} />
+      <Clicker engine={engine} frenzy={!!frenzy} onTap={onTap} />
+      {stageUp.show && <StageUpDialog index={index} levels={levels} onClose={stageUp.close} />}
 
       <div className="relative flex min-h-[2.5rem] flex-wrap items-center justify-center gap-2">
         {frenzy ? (
@@ -372,26 +437,100 @@ function CompanyColumn({ engine, onReward }) {
   );
 }
 
-function Clicker({ engine, frenzy }) {
+/** Music on/off, remembered on this device (on by default). */
+function useMusicSetting() {
+  const [on, setOn] = useState(() => {
+    try {
+      return window.localStorage.getItem("ryv_music") !== "off";
+    } catch (_) {
+      return true;
+    }
+  });
+  useEffect(() => {
+    setMusicEnabled(on);
+    return () => setMusicEnabled(false); // leaving the game screen stops the music
+  }, [on]);
+  const toggle = () =>
+    setOn((v) => {
+      try {
+        window.localStorage.setItem("ryv_music", v ? "off" : "on");
+      } catch (_) {}
+      return !v;
+    });
+  return [on, toggle];
+}
+
+/** Celebrates a new company stage once, when it happens while playing. */
+function useStageUp(index) {
+  const prev = useRef(index);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (index > prev.current) {
+      setShow(true);
+      sfx.stageUp();
+      confetti();
+      happytime();
+    }
+    prev.current = index;
+  }, [index]);
+  return { show, close: () => setShow(false) };
+}
+
+function StageUpDialog({ index, levels, onClose }) {
+  const { t } = useTranslation();
+  const { stage } = stageFor(STAGE_FLOOR[index] ?? 0);
+  useEffect(() => {
+    const id = setTimeout(onClose, 5000);
+    return () => clearTimeout(id);
+  }, [onClose]);
+  return (
+    // no close on backdrop tap: players are usually tapping fast when it opens
+    <div className="game-dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="stage-up-title">
+      <div className="game-dialog stage-up">
+        <div className="stage-up__scene">
+          <OfficeScene stageIndex={index} levels={levels} centered />
+        </div>
+        <p className="stage-up__kicker">{t("stageUp.kicker")}</p>
+        <h2 id="stage-up-title" className="font-display text-3xl font-extrabold">{t(`stages.${stage.id}`)}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t("stageUp.text")}</p>
+        <button className="game-btn game-btn--primary mt-4 w-full" onClick={onClose} autoFocus>{t("stageUp.cta")}</button>
+      </div>
+    </div>
+  );
+}
+
+/** { upgrade_id: level } with a stable identity while levels don't change. */
+function useUpgradeLevels(upgrades) {
+  const key = (upgrades || []).map((u) => `${u.id}:${u.level}`).join(",");
+  return useMemo(() => Object.fromEntries((upgrades || []).map((u) => [u.id, u.level])), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function Clicker({ engine, frenzy, onTap }) {
   const { t } = useTranslation();
   const ref = useRef(null);
   const [floats, setFloats] = useState([]);
   const [pressed, setPressed] = useState(false);
   const idRef = useRef(0);
+  const lastBump = useRef(0);
 
-  const [hintDone, setHintDone] = useState(false);
   const onClick = useCallback(
     (e) => {
-      setHintDone(true);
+      onTap && onTap();
       const gained = engine.click();
       const rect = ref.current?.getBoundingClientRect();
+      if (rect) burst(e && e.clientX ? e.clientX : rect.left + rect.width / 2, e && e.clientY ? e.clientY : rect.top + rect.height / 2, { frenzy });
+      const now = performance.now();
+      if (now - lastBump.current > 90) {
+        lastBump.current = now;
+        bump(document.querySelector("[data-testid='main-user-counter']"), 1.05);
+      }
       const x = e && e.clientX && rect ? e.clientX - rect.left : (rect?.width || 200) / 2 + (Math.random() - 0.5) * 60;
       const y = e && e.clientY && rect ? e.clientY - rect.top : (rect?.height || 200) / 3;
       const id = idRef.current++;
       setFloats((f) => [...f.slice(-14), { id, x, y, value: gained, frenzy }]);
       setTimeout(() => setFloats((f) => f.filter((p) => p.id !== id)), 760);
     },
-    [engine, frenzy]
+    [engine, frenzy, onTap]
   );
 
   useEffect(() => {
@@ -408,10 +547,8 @@ function Clicker({ engine, frenzy }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClick]);
 
-  const showHint = !hintDone && (engine.state?.total_clicks || 0) === 0;
   return (
     <div className="clicker-zone" ref={ref}>
-      {showHint && <div className="coach-hint">{t("onboarding.tapHint")}</div>}
       <button
         onPointerDown={(e) => {
           e.preventDefault(); // instant on touch: no 300 ms delay, no double-tap zoom
@@ -537,6 +674,7 @@ function BoostButton({ onReward, preview }) {
 /* ------------------------------------------------------------ welcome back */
 function WelcomeBack({ data, engine }) {
   const { t } = useTranslation();
+  const welcomeLevels = useUpgradeLevels(engine.state?.upgrades);
   const [busy, setBusy] = useState(false);
   const canDouble = capabilities.rewardedAds && data.can_double;
   const double = async () => {
@@ -557,7 +695,10 @@ function WelcomeBack({ data, engine }) {
   };
   return (
     <div className="game-dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="wb-title">
-      <div className="game-dialog">
+      <div className="game-dialog stage-up">
+        <div className="stage-up__scene">
+          <OfficeScene stageIndex={stageFor(engine.state?.total_users_generated || 0).index} levels={welcomeLevels} centered />
+        </div>
         <h2 id="wb-title" className="font-display text-2xl font-extrabold">{t("welcome.title")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t("welcome.text")}</p>
         <div className="my-4 font-display text-4xl font-extrabold text-launch-300">+{formatNumber(data.gain)}</div>

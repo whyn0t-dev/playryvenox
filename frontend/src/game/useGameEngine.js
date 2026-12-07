@@ -2,15 +2,39 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
-import { formatApiErrorDetail } from "../contexts/AuthContext";
+import { formatApiErrorDetail, useAuth } from "../contexts/AuthContext";
 import { gameplayStart, gameplayStop, happytime, loadingStop } from "../platform/platform";
 import { formatNumber } from "./format";
 import { sfx } from "./sfx";
+import { confetti } from "./fx";
 
 const FLUSH_MS = 2000; // clicks go to the server in batches every 2 s
 const POLL_MS = 30000; // full resync every 30 s (the counter is extrapolated in between)
 const TICK_MS = 100;
 const MAX_BATCH = 200;
+
+/*
+ * The last game state is kept on the device: a returning player sees their
+ * company instantly while the server (which may be waking up) confirms it.
+ */
+const STATE_CACHE = "ryv_state_v1";
+function readCachedState(uid) {
+  if (!uid) return null;
+  try {
+    const c = JSON.parse(window.localStorage.getItem(STATE_CACHE) || "null");
+    return c && c.uid === uid && c.data ? c.data : null;
+  } catch (_) {
+    return null;
+  }
+}
+function writeCachedState(uid, data) {
+  if (!uid) return;
+  try {
+    // one-off fields are not replayed from the cache
+    const { welcome_back, achievements_unlocked, frenzy, ...rest } = data; // eslint-disable-line no-unused-vars
+    window.localStorage.setItem(STATE_CACHE, JSON.stringify({ uid, at: Date.now(), data: rest }));
+  } catch (_) {}
+}
 
 /** Same shape as the /game/state "campaigns" summary, from a /campaigns response. */
 function summarize(data) {
@@ -33,15 +57,23 @@ function summarize(data) {
  */
 export default function useGameEngine() {
   const { t } = useTranslation();
-  const [state, setState] = useState(null);
-  const [displayUsers, setDisplayUsers] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const uid = user?.id;
+  const cached = useRef(undefined);
+  if (cached.current === undefined) cached.current = readCachedState(uid);
+  const [state, setState] = useState(() => cached.current);
+  const [displayUsers, setDisplayUsers] = useState(() => cached.current?.current_users || 0);
+  const [loading, setLoading] = useState(() => !cached.current);
   const [error, setError] = useState(null);
   const [buying, setBuying] = useState(null);
   const [frenzy, setFrenzy] = useState(null); // { mult, until }
   const [welcomeBack, setWelcomeBack] = useState(null);
 
-  const base = useRef({ users: 0, at: Date.now(), passive: 0, click: 1 });
+  const base = useRef(
+    cached.current
+      ? { users: cached.current.current_users || 0, at: Date.now(), passive: cached.current.passive_income || 0, click: cached.current.click_power || 1 }
+      : { users: 0, at: Date.now(), passive: 0, click: 1 }
+  );
   const pending = useRef(0);
   const inFlight = useRef(0);
   const flushing = useRef(null);
@@ -80,6 +112,7 @@ export default function useGameEngine() {
     const silent = !!(opts && opts.silent === true);
     try {
       const { data } = await api.get("/game/state");
+      writeCachedState(uid, data);
       setState(data.campaigns ? { ...data, campaigns: { ...data.campaigns, _at: Date.now() } } : data);
       setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
       setFrenzyFrom(data.frenzy);
@@ -98,7 +131,7 @@ export default function useGameEngine() {
       setLoading(false);
       return null;
     }
-  }, [t, announceAchievements]);
+  }, [t, announceAchievements, uid]);
 
   const flush = useCallback(async () => {
     if (flushing.current) return flushing.current;
@@ -132,14 +165,20 @@ export default function useGameEngine() {
   // boot + polling + batching
   useEffect(() => {
     let alive = true;
+    // with a cached state the company is already on screen: playable now
+    const playableNow = !!cached.current;
+    if (playableNow) {
+      loadingStop();
+      gameplayStart();
+    }
     (async () => {
       // first load: retry quietly a few times (the server may be waking up)
       for (let attempt = 0; attempt < 4 && alive; attempt++) {
         const last = attempt === 3;
-        if (await fetchState({ silent: !last })) break;
+        if (await fetchState({ silent: !last || playableNow })) break;
         if (!last) await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
       }
-      if (!alive) return;
+      if (!alive || playableNow) return;
       loadingStop();
       gameplayStart();
     })();
@@ -301,9 +340,11 @@ export default function useGameEngine() {
           : s
       );
       sfx.milestone();
+      confetti({ amount: 30 });
       toast.success(t("campaigns.collected", { amount: formatNumber(data.reward), xp: data.xp }));
       if (data.level_up) {
         toast.success(t("campaigns.levelUp", { level: data.new_level }));
+        confetti({ amount: 40 });
         happytime();
         fetchState(); // multipliers and offline cap changed
       }
@@ -334,6 +375,7 @@ export default function useGameEngine() {
             : s
         );
         sfx.milestone();
+        if (data.new_level === 1) confetti({ amount: 40 });
         toast.success(
           t(data.new_level === 1 ? "acquisitions.boughtToast" : "acquisitions.levelToast", {
             name: t(`acquisitions.items.${startupId}.name`),
@@ -361,7 +403,8 @@ export default function useGameEngine() {
         setState((s) =>
           s ? { ...s, current_users: data.current_users, click_power: data.click_power, passive_income: data.passive_income } : s
         );
-        sfx.milestone();
+        sfx.stageUp();
+        confetti();
         toast.success(t("expansion.openedToast", { name: t(`expansion.regions.${data.opened || regionId}`) }));
         happytime();
         announceAchievements(data.achievements_unlocked);
@@ -381,7 +424,8 @@ export default function useGameEngine() {
       await settle();
       const { data } = await api.post("/funding/raise");
       setBase(data.current_users, { passive: data.passive_income, click: data.click_power });
-      sfx.milestone();
+      sfx.stageUp();
+      confetti();
       const roundId = data.raised_round || data.rounds?.[data.raised - 1]?.id;
       toast.success(t("funding.raisedToast", { name: t(`funding.rounds.${roundId}.name`), amount: formatNumber(data.cash) }));
       happytime();

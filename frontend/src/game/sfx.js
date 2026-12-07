@@ -5,6 +5,7 @@
 let ctx = null;
 let enabled = false;
 let lastClick = 0;
+let combo = 0;
 
 export function setSfxEnabled(on) {
   enabled = !!on;
@@ -42,12 +43,25 @@ export const sfx = {
   click() {
     const now = performance.now();
     if (now - lastClick < 35) return; // avoid a buzz on very fast clicking
+    // fast clicking climbs a little scale, then starts again: feels rewarding
+    combo = now - lastClick < 400 ? (combo + 1) % 8 : 0;
     lastClick = now;
-    tone(520 + Math.random() * 120, { dur: 0.06, type: "triangle", gain: 0.06, slide: 180 });
+    const f = 520 * Math.pow(2, [0, 2, 4, 5, 7, 9, 11, 12][combo] / 12);
+    tone(f, { dur: 0.07, type: "triangle", gain: 0.055, slide: 160 });
+    tone(f * 2, { dur: 0.04, type: "sine", gain: 0.02 });
   },
   buy() {
-    tone(660, { dur: 0.07, type: "square", gain: 0.035 });
-    tone(990, { at: 0.06, dur: 0.1, type: "square", gain: 0.035 });
+    // "ka-ching"
+    tone(988, { dur: 0.06, type: "square", gain: 0.03 });
+    tone(1319, { at: 0.06, dur: 0.18, type: "square", gain: 0.03 });
+    tone(2637, { at: 0.07, dur: 0.22, type: "sine", gain: 0.02 });
+  },
+  stageUp() {
+    [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, { at: i * 0.09, dur: 0.22, type: "triangle", gain: 0.08 }));
+    [1046, 1318, 1568].forEach((f) => tone(f, { at: 0.5, dur: 0.6, type: "sine", gain: 0.05 }));
+  },
+  pop() {
+    tone(880, { dur: 0.05, type: "sine", gain: 0.05, slide: 600 });
   },
   milestone() {
     [523, 659, 784, 1046].forEach((f, i) => tone(f, { at: i * 0.07, dur: 0.14, type: "triangle", gain: 0.07 }));

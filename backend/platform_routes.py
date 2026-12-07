@@ -73,7 +73,9 @@ async def _find_guest(db: AsyncSession, guest_token: str | None) -> User | None:
 
 
 @platform_router.post("/guest")
-@limiter.limit("10/minute", key_func=ip_key)
+# per IP: a whole class or office can share one address (school networks on
+# CrazyGames), so this stays generous; each new guest is only one row
+@limiter.limit("60/minute", key_func=ip_key)
 async def guest_session(
     request: Request, data: GuestSessionRequest, db: AsyncSession = Depends(get_db)
 ):
@@ -99,7 +101,7 @@ async def guest_session(
 
 
 @platform_router.post("/crazygames")
-@limiter.limit("30/minute", key_func=ip_key)
+@limiter.limit("120/minute", key_func=ip_key)
 async def crazygames_session(
     request: Request, data: CrazyGamesSessionRequest, db: AsyncSession = Depends(get_db)
 ):

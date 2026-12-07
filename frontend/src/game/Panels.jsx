@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
@@ -9,6 +9,7 @@ import {
 import { api } from "../lib/api";
 import { formatApiErrorDetail } from "../contexts/AuthContext";
 import { formatCost, formatNumber, formatRate } from "./format";
+import { confetti, floatText } from "./fx";
 
 const ICONS = {
   landing_page: MousePointerClick, email_capture: Mail, growth_copywriting: PenLine, paid_ads: Megaphone,
@@ -68,15 +69,8 @@ export function UpgradesPanel({ upgrades, users, buying, onBuy, growth = GROWTH_
     }).filter((g) => g.visible.length);
   }, [upgrades, t]);
 
-  const firstTime = (upgrades || []).every((u) => u.level === 0);
   return (
     <div className="space-y-4">
-      {firstTime && (
-        <div className="upgrade-card" style={{ borderColor: "hsl(46 100% 62% / 0.55)" }} data-testid="onboarding-upgrades">
-          <p className="text-sm font-bold">{t("onboarding.upgradesTitle")}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t("onboarding.upgradesText")}</p>
-        </div>
-      )}
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{t("upgrades.hint")}</p>
         <div className="buy-toggle" role="group" aria-label={t("upgrades.buyAmount")}>
@@ -114,6 +108,28 @@ export function UpgradesPanel({ upgrades, users, buying, onBuy, growth = GROWTH_
 
 function UpgradeRow({ u, mode, users, growth, buying, onBuy }) {
   const { t } = useTranslation();
+  const cardRef = useRef(null);
+  const prevLevel = useRef(u.level);
+  const prevMult = useRef(u.milestone_mult || 1);
+  // purchase feedback: card flash, "+N" rising, and "×2!" when a milestone is crossed
+  useEffect(() => {
+    const gained = u.level - prevLevel.current;
+    const mult = u.milestone_mult || 1;
+    if (gained > 0 && cardRef.current) {
+      const el = cardRef.current;
+      el.classList.remove("just-bought");
+      void el.offsetWidth; // restart the animation
+      el.classList.add("just-bought");
+      const btn = el.querySelector(".buy-btn") || el;
+      floatText(btn, `+${gained}`, { color: { click: "#FF8FB1", passive: "#34DFA2", synergy: "#C3B1FF" }[u.type] });
+      if (mult > prevMult.current) {
+        floatText(el.querySelector(".upgrade-icon") || el, `×${Math.round(mult / prevMult.current)}!`, { color: "#FFD23F", big: true });
+        confetti({ amount: 30 });
+      }
+    }
+    prevLevel.current = u.level;
+    prevMult.current = mult;
+  }, [u.level, u.milestone_mult, u.type]);
   const Icon = ICONS[u.id] || Zap;
   const p = purchase(u, mode, users, growth);
   const name = t(`upgrades.items.${u.id}.name`, u.name);
@@ -128,7 +144,7 @@ function UpgradeRow({ u, mode, users, growth, buying, onBuy }) {
   const barColor = { click: "#FF6E9A", passive: "#34DFA2", synergy: "#A285FF" }[u.type];
 
   return (
-    <div className={`upgrade-card flex items-center gap-3 ${p.affordable ? "can-afford" : ""}`} data-testid={`upgrade-${u.id}`}>
+    <div ref={cardRef} className={`upgrade-card flex items-center gap-3 ${p.affordable ? "can-afford" : ""}`} data-testid={`upgrade-${u.id}`}>
       <div className={`upgrade-icon upgrade-icon--${u.type}`}>
         <Icon className="h-5 w-5" />
       </div>

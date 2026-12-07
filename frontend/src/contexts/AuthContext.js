@@ -25,6 +25,27 @@ const formatApiErrorDetail = (detail) => {
 
 const AuthContext = createContext(null);
 
+/*
+ * The last platform session (guest or CrazyGames) is kept on the device so a
+ * returning player sees their company at once; it is refreshed in the
+ * background (and the API refreshes an expired token by itself).
+ */
+const SESSION_CACHE = "ryv_session";
+function readCachedSession() {
+  try {
+    const c = JSON.parse(window.localStorage.getItem(SESSION_CACHE) || "null");
+    return c && c.token && c.user && c.user.id ? c : null;
+  } catch (_) {
+    return null;
+  }
+}
+function writeCachedSession(value) {
+  try {
+    if (value) window.localStorage.setItem(SESSION_CACHE, JSON.stringify(value));
+    else window.localStorage.removeItem(SESSION_CACHE);
+  } catch (_) {}
+}
+
 /**
  * Two kinds of sessions:
  *  - "supabase": email account on playryvenox.com (token = Supabase access token)
@@ -57,6 +78,7 @@ export function AuthProvider({ children }) {
     if (data.guest_token) await setGuestToken(data.guest_token);
     if (!data.user.is_guest && guestToken) await setGuestToken(null); // guest was linked
     session.current = { kind: "session", token: data.token, expiresAt: Date.now() + (data.expires_in - 60) * 1000 };
+    writeCachedSession({ token: data.token, expiresAt: session.current.expiresAt, user: data.user });
     setUser(data.user);
     return data.user;
   }, []);
@@ -104,6 +126,7 @@ export function AuthProvider({ children }) {
       try {
         await api.post("/platform/link-guest", { guest_token: guestToken });
         await setGuestToken(null);
+        writeCachedSession(null);
       } catch (e) {
         const code = e.response?.status;
         if (code === 404 || code === 409) await setGuestToken(null);
@@ -131,9 +154,21 @@ export function AuthProvider({ children }) {
     let unsubscribe = () => {};
     let cancelled = false;
 
+    // Show the cached player at once; the real session check runs behind it.
+    const applyCachedSession = () => {
+      const cached = readCachedSession();
+      if (!cached) return false;
+      session.current = { kind: "session", token: cached.token, expiresAt: cached.expiresAt };
+      setUser(cached.user);
+      setLoading(false);
+      return true;
+    };
+
     (async () => {
+      let fromCache = false;
       try {
         if (IS_CRAZYGAMES) {
+          fromCache = applyCachedSession();
           // CrazyGames: automatic login (account or guest), never an email form.
           // Retried a few times: the first request may hit a waking server.
           for (let attempt = 0; ; attempt++) {
@@ -141,7 +176,12 @@ export function AuthProvider({ children }) {
               await startPlatformSession();
               break;
             } catch (err) {
-              if (attempt >= 3 || cancelled || (err.response && err.response.status < 500)) throw err;
+              const status = err.response?.status;
+              // 429 (shared network busy) and 5xx (server waking up) are worth a retry
+              if (attempt >= 3 || cancelled || (status && status < 500 && status !== 429)) {
+                if (fromCache) break; // keep playing with the cached session
+                throw err;
+              }
               await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
             }
           }
@@ -155,13 +195,20 @@ export function AuthProvider({ children }) {
         if (data.session?.user) {
           await loadSupabaseUser(data.session.user);
         } else if (await getGuestToken()) {
-          await startPlatformSession(); // resume the guest who played before
+          // resume the guest who played before
+          const cached = readCachedSession();
+          if (cached && cached.user.is_guest) {
+            fromCache = applyCachedSession();
+            startPlatformSession().catch(() => {}); // refresh behind the scenes
+          } else {
+            await startPlatformSession();
+          }
         } else if (!cancelled) {
           setUser(false);
         }
       } catch (e) {
         console.error("Auth boot failed:", e);
-        if (!cancelled) setUser(false);
+        if (!cancelled && !fromCache) setUser(false);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -242,6 +289,7 @@ export function AuthProvider({ children }) {
       console.error("Logout error:", error);
     } finally {
       session.current = { kind: null, token: null, expiresAt: 0 };
+      writeCachedSession(null);
       setUser(false);
     }
   };

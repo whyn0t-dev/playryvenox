@@ -25,7 +25,7 @@ import Footer from "./components/Footer";
 
 import AdBanner from "./components/AdBanner";
 import GameScreen from "./game/GameScreen";
-import SlowHint from "./components/SlowHint";
+import GameLoader from "./components/GameLoader";
 import { IS_CRAZYGAMES, capabilities, loadingStart } from "./platform/platform";
 import { Loader2 } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -84,10 +84,7 @@ function CrazyGamesApp({ soundEnabled, toggleSound }) {
 
   if (loading || user === null) {
     return (
-      <div className="flex h-[100dvh] flex-col items-center justify-center gap-4">
-        <Loader2 className="h-10 w-10 animate-spin text-primary" />
-        <SlowHint />
-      </div>
+      <GameLoader fullScreen />
     );
   }
   if (!user) {
