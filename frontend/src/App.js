@@ -24,7 +24,7 @@ import LegalNoticePage from "./pages/LegalNoticePage";
 import NotFoundPage from "./pages/NotFoundPage";
 import Footer from "./components/Footer";
 
-import AdBanner from "./components/AdBanner";
+import AdBanner, { CONTENT_AD_SLOT } from "./components/AdBanner";
 import GameScreen from "./game/GameScreen";
 import GameLoader from "./components/GameLoader";
 import { IS_CRAZYGAMES, capabilities, loadingStart } from "./platform/platform";
@@ -43,13 +43,14 @@ const PageLoader = () => (
 /* ---------------------------------------------------------------- web */
 function WebApp({ soundEnabled, toggleSound }) {
   const location = useLocation();
-  const hideAds = ["/game", "/login", "/register", "/auth/confirm"];
-  const showAds = capabilities.externalAds && !hideAds.includes(location.pathname);
+  // AdSense rules: ads only on pages with real content (never on the 404,
+  // legal pages, sign-in forms, the profile or inside the game)
+  const adPages = ["/", "/how-to-play", "/faq", "/about", "/leaderboard"];
+  const showAds = capabilities.externalAds && !!CONTENT_AD_SLOT && adPages.includes(location.pathname);
 
   return (
     <>
       <Navbar soundEnabled={soundEnabled} toggleSound={toggleSound} />
-      {showAds && <AdBanner slot="5693914067" style={{ marginTop: "8px", marginBottom: "8px" }} />}
       <main>
         <Suspense fallback={<PageLoader />}>
         <Routes>
@@ -76,7 +77,7 @@ function WebApp({ soundEnabled, toggleSound }) {
         </Routes>
         </Suspense>
       </main>
-      {showAds && <AdBanner slot="5693914067" style={{ marginTop: "8px", marginBottom: "8px" }} />}
+      {showAds && <AdBanner key={location.pathname} slot={CONTENT_AD_SLOT} style={{ margin: "24px auto 8px", maxWidth: "970px" }} />}
       <Footer />
     </>
   );
