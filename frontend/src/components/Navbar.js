@@ -49,7 +49,7 @@ export default function Navbar({ soundEnabled, toggleSound }) {
     <nav className="navbar sticky top-0 z-50" data-testid="navbar">
       <div className="container mx-auto px-4">
         <div className="flex items-center justify-between h-16">
-          <Link to="/" className="flex items-center gap-2" data-testid="nav-logo">
+          <Link to="/" className="flex items-center gap-2" data-testid="nav-logo" aria-label="Ryvenox Empire">
             <img src={`${process.env.PUBLIC_URL || ""}/logo-ryvenox.svg`} alt="" width="32" height="32" className="w-8 h-8" />
             <span className="font-bold text-lg tracking-tight hidden sm:block">
               Ryvenox Empire
